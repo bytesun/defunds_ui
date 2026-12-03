@@ -1,0 +1,156 @@
+type Vote = 
+ record {
+   approve: bool;
+   votedAt: int;
+   voter: principal;
+ };
+type Rule = 
+ record {
+   assetId: opt nat;
+   groupId: nat;
+   quorum: nat;
+   ruleId: nat;
+   threshold: nat;
+   timelock: opt nat;
+   version: nat;
+ };
+type Role = 
+ variant {
+   admin;
+   observer;
+   proposer;
+   voter;
+ };
+type Result_2 = 
+ variant {
+   err: text;
+   ok: Authorization;
+ };
+type Result_1 = 
+ variant {
+   err: text;
+   ok: nat;
+ };
+type Result = 
+ variant {
+   err: text;
+   ok;
+ };
+type ProposalStatus = 
+ variant {
+   approved;
+   executed;
+   pending;
+   rejected;
+ };
+type ProposalAudit = 
+ record {
+   authorization: opt Authorization;
+   proposal: Proposal;
+   rule: Rule;
+   votes: vec Vote;
+ };
+type Proposal = 
+ record {
+   amount: nat;
+   assetId: nat;
+   createdAt: int;
+   createdBy: principal;
+   evidenceHash: opt text;
+   groupId: nat;
+   payee: text;
+   proposalId: nat;
+   purpose: text;
+   ruleId: nat;
+   status: ProposalStatus;
+ };
+type GroupMember = 
+ record {
+   active: bool;
+   groupId: nat;
+   joinedAt: int;
+   "principal": principal;
+   roles: vec Role;
+ };
+type Group = 
+ record {
+   active: bool;
+   createdAt: int;
+   createdBy: principal;
+   description: text;
+   groupId: nat;
+   name: text;
+ };
+type Authorization = 
+ record {
+   hash: text;
+   issuedAt: int;
+   proposalId: nat;
+ };
+type AssetType = 
+ variant {
+   cash;
+   equipment;
+   grant;
+   other;
+ };
+type AssetCategory = 
+ variant {
+   external;
+   native;
+ };
+type Asset = 
+ record {
+   assetId: nat;
+   assetType: AssetType;
+   canisterId: opt text;
+   category: AssetCategory;
+   constraints: opt text;
+   createdAt: int;
+   description: text;
+   groupId: nat;
+   tokenIdentifier: opt text;
+ };
+service : {
+  addMember: (groupId: nat, "principal": principal, roles: vec Role) ->
+   (Result);
+  auditAsset: (assetId: nat) -> (vec ProposalAudit) query;
+  auditGroupInfo: (groupId: nat) ->
+   (opt
+     record {
+       group: Group;
+       totalAssets: nat;
+       totalMembers: nat;
+       totalProposals: nat;
+       totalRules: nat;
+     }) query;
+  auditMember: (groupId: nat, "principal": principal) -> (vec nat) query;
+  auditProposal: (proposalId: nat) -> (opt ProposalAudit) query;
+  auditSystemInfo: () ->
+   (record {
+      rulesVersion: nat;
+      totalAssets: nat;
+      totalGroups: nat;
+      totalMembers: nat;
+      totalProposals: nat;
+    }) query;
+  createGroup: (name: text, description: text) -> (Result_1);
+  createProposal: (groupId: nat, assetId: nat, amount: nat, purpose: 
+   text, payee: text, evidenceHash: opt text, ruleId: nat) -> (Result_1);
+  generateAuthorization: (proposalId: nat) -> (Result_2);
+  getGroup: (groupId: nat) -> (opt Group) query;
+  getGroupAssets: (groupId: nat) -> (vec Asset) query;
+  getGroupMembers: (groupId: nat) -> (vec GroupMember) query;
+  getGroupProposals: (groupId: nat) -> (vec Proposal) query;
+  getGroupRules: (groupId: nat) -> (vec Rule) query;
+  listGroupProposalsAudit: (groupId: nat, from: nat, limit: nat) ->
+   (vec ProposalAudit) query;
+  listGroups: () -> (vec Group) query;
+  listProposalsAudit: (from: nat, limit: nat) -> (vec ProposalAudit) query;
+  registerAsset: (groupId: nat, category: AssetCategory, assetType:
+   AssetType, description: text, canisterId: opt text, tokenIdentifier:
+   opt text, constraints: opt text) -> (Result_1);
+  setRule: (groupId: nat, assetId: opt nat, threshold: nat, quorum: nat,
+   timelock: opt nat) -> (Result_1);
+  vote: (proposalId: nat, approve: bool) -> (Result);
+}

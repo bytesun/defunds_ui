@@ -1,0 +1,232 @@
+type R_9 = 
+ variant {
+   err: text;
+   ok: AssetReference;
+ };
+type R_8 = 
+ variant {
+   err: text;
+   ok: text;
+ };
+type R_7 = 
+ variant {
+   err: text;
+   ok: CurrencyDefinition;
+ };
+type R_6 = 
+ variant {
+   err: text;
+   ok: vec Entry;
+ };
+type R_5 = 
+ variant {
+   err: text;
+   ok: vec LoanEvent;
+ };
+type R_4 = 
+ variant {
+   err: text;
+   ok: vec record {
+             text;
+             AssetReference;
+           };
+ };
+type R_3 = 
+ variant {
+   err: text;
+   ok: vec CurrencyDefinition;
+ };
+type R_2 = 
+ variant {
+   err: text;
+   ok: bool;
+ };
+type R_12 = 
+ variant {
+   err: text;
+   ok: Balance;
+ };
+type R_11 = 
+ variant {
+   err: text;
+   ok: vec FundingCancellationRequest;
+ };
+type R_10 = 
+ variant {
+   err: text;
+   ok: Loan;
+ };
+type R_1 = 
+ variant {
+   err: text;
+   ok: nat;
+ };
+type R = 
+ variant {
+   err: text;
+   ok;
+ };
+type LoanStatus = 
+ variant {
+   active;
+   closed;
+   fundingPending;
+   proposed;
+   readyToClose;
+   rejected;
+ };
+type LoanEvent = 
+ record {
+   at: int;
+   entryId: opt nat;
+   id: nat;
+   kind: EventKind;
+   loanId: nat;
+   performedBy: principal;
+ };
+type Loan = 
+ record {
+   borrower: principal;
+   clientRequestId: text;
+   closureRequestedBy: opt principal;
+   createdAt: int;
+   createdBy: principal;
+   dueAt: opt int;
+   id: nat;
+   interestRateBps: nat;
+   lender: principal;
+   note: text;
+   originalAmountCents: nat;
+   status: LoanStatus;
+   updatedAt: int;
+ };
+type FundingCancellationRequest = 
+ record {
+   createdAt: int;
+   entryId: nat;
+   loanId: nat;
+   requestedBy: principal;
+ };
+type EventKind = 
+ variant {
+   additionalBorrowingAccepted;
+   additionalBorrowingRejected;
+   additionalBorrowingRequested;
+   closureRequested;
+   entryDisputed;
+   entryWithdrawn;
+   fundingCancellationRequested;
+   fundingCancelled;
+   fundingConfirmed;
+   fundingDeclared;
+   loanAccepted;
+   loanClosed;
+   loanProposed;
+   loanRejected;
+   repaymentConfirmed;
+   repaymentSubmitted;
+   reversalConfirmed;
+   reversalRequested;
+ };
+type EntryStatus = 
+ variant {
+   confirmed;
+   disputed;
+   pendingConfirmation;
+   pendingFunding;
+   pendingTerms;
+   rejected;
+ };
+type EntryKind = 
+ variant {
+   additionalBorrowing;
+   initialBorrowing;
+   repayment;
+   reversal: nat;
+ };
+type Entry = 
+ record {
+   amountCents: nat;
+   clientRequestId: text;
+   confirmedBy: opt principal;
+   createdAt: int;
+   effectiveAt: opt int;
+   fundingDeclaredBy: opt principal;
+   id: nat;
+   kind: EntryKind;
+   loanId: nat;
+   method: text;
+   note: text;
+   proposedBy: principal;
+   status: EntryStatus;
+   updatedAt: int;
+ };
+type CurrencyDefinition = 
+ record {
+   code: text;
+   decimals: nat;
+   kind: text;
+   symbol: text;
+ };
+type Balance = 
+ record {
+   outstandingCents: nat;
+   totalBorrowedCents: nat;
+   totalRepaidCents: nat;
+ };
+type AssetReference = 
+ record {
+   address: text;
+   network: text;
+   standard: text;
+ };
+service : {
+  acceptAdditionalBorrowing: (loanId: nat, entryId: nat) -> (R);
+  acceptLoan: (loanId: nat) -> (R_1);
+  confirmClosure: (loanId: nat) -> (R);
+  confirmFunding: (loanId: nat, entryId: nat) -> (R);
+  confirmRepayment: (loanId: nat, entryId: nat) -> (R);
+  confirmReversal: (loanId: nat, entryId: nat) -> (R);
+  createPersonalLoan: (borrower: principal, lender: principal,
+   initialAmountCents: nat, dueAt: opt int, note: text, requestId: text) ->
+   (R_1);
+  createPersonalLoanWithAsset: (borrower: principal, lender: principal,
+   amountMinor: nat, asset: CurrencyDefinition, dueAt: opt int, note: 
+   text, requestId: text) -> (R_1);
+  createPersonalLoanWithCurrency: (borrower: principal, lender: principal,
+   initialAmountMinor: nat, currency: text, dueAt: opt int, note: text,
+   requestId: text) -> (R_1);
+  createPersonalLoanWithReference: (borrower: principal, lender: principal,
+   amountMinor: nat, asset: CurrencyDefinition, reference: AssetReference,
+   dueAt: opt int, note: text, requestId: text) -> (R_1);
+  declareFunding: (loanId: nat, entryId: nat, effectiveAt: int, method:
+   text) -> (R);
+  deleteMyCurrency: (code: text) -> (R);
+  disputeEntry: (loanId: nat, entryId: nat) -> (R);
+  getBalance: (loanId: nat) -> (R_12) query;
+  getFundingCancellationRequests: (loanId: nat) -> (R_11) query;
+  getLoan: (loanId: nat) -> (R_10) query;
+  getLoanAssetReference: (loanId: nat) -> (R_9) query;
+  getLoanCurrency: (loanId: nat) -> (R_8) query;
+  getLoanCurrencyDefinition: (loanId: nat) -> (R_7) query;
+  getLoanEntries: (loanId: nat) -> (R_6) query;
+  getLoanEvents: (loanId: nat, offset: nat, limit: nat) -> (R_5) query;
+  getMyAssetReferences: () -> (R_4) query;
+  getMyCurrencies: () -> (R_3) query;
+  getMyLoans: () -> (vec Loan) query;
+  rejectAdditionalBorrowing: (loanId: nat, entryId: nat) -> (R);
+  rejectLoan: (loanId: nat) -> (R);
+  requestAdditionalBorrowing: (loanId: nat, amountCents: nat, note: text,
+   requestId: text) -> (R_1);
+  requestClosure: (loanId: nat) -> (R);
+  requestFundingCancellation: (loanId: nat, entryId: nat) -> (R_2);
+  requestReversal: (loanId: nat, originalEntryId: nat, note: text, requestId:
+   text) -> (R_1);
+  submitRepayment: (loanId: nat, amountCents: nat, effectiveAt: int, method:
+   text, note: text, requestId: text) -> (R_1);
+  upsertMyCurrency: (def: CurrencyDefinition) -> (R);
+  upsertMyCurrencyWithReference: (def: CurrencyDefinition, ref:
+   AssetReference) -> (R);
+  withdrawFundingCancellationRequest: (loanId: nat, entryId: nat) -> (R);
+  withdrawPendingEntry: (loanId: nat, entryId: nat) -> (R);
+}

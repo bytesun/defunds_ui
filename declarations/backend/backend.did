@@ -1,0 +1,1048 @@
+type VotingStatus = 
+ record {
+   approvalVotePower: nat64;
+   endTime: int;
+   rejectVotePower: nat64;
+   startTime: int;
+   totalVotePower: nat64;
+   votes: vec Vote;
+ };
+type VotingPower = 
+ record {
+   powerHistory: vec PowerChange;
+   totalPower: nat64;
+   userId: principal;
+ };
+type VoteType = 
+ variant {
+   approve;
+   reject;
+ };
+type Vote = 
+ record {
+   grantId: int;
+   timestamp: int;
+   votePower: nat64;
+   voteType: VoteType;
+   voterId: principal;
+ };
+type Valuation__1 = 
+ record {
+   amount: nat;
+   at: int;
+   performedBy: principal;
+   quantity: nat;
+   source: text;
+ };
+type Valuation = 
+ record {
+   amount: nat;
+   at: int;
+   currency: text;
+   decimals: nat8;
+   performedBy: principal;
+   quantityRevision: nat;
+ };
+type TreasuryCommitmentStatus = 
+ variant {
+   awaitingFunding;
+   committed;
+   paid: nat64;
+   paying: record {createdAt: nat64;};
+   reconciliationRequired: record {createdAt: nat64;};
+ };
+type TreasuryCommitment = 
+ record {
+   amount: nat64;
+   createdAt: int;
+   currency: Currency;
+   grantId: nat;
+   status: TreasuryCommitmentStatus;
+   updatedAt: int;
+ };
+type Trade = 
+ record {
+   amount: nat;
+   fee: nat;
+   locationId: nat;
+   quantity: nat;
+ };
+type Token = 
+ record {
+   assetKey: text;
+   contract: text;
+   decimals: nat8;
+   enabled: bool;
+   id: nat;
+   name: text;
+   network: text;
+   revision: nat;
+   source: text;
+   standard: text;
+   symbol: text;
+   verified: bool;
+ };
+type Status = 
+ variant {
+   approved;
+   cancelled;
+   expired;
+   rejected;
+   released;
+   review;
+   submitted;
+   voting;
+ };
+type Rules = 
+ record {
+   maxWeight: nat;
+   shock: nat;
+   staleDays: nat;
+   thesis: text;
+ };
+type Review = 
+ record {
+   at: int;
+   by: principal;
+   fundId: nat;
+   id: nat;
+   input: Input;
+   investmentRevision: nat;
+   policyRevision: nat;
+   revision: nat;
+ };
+type Result_9 = 
+ variant {
+   err: text;
+   ok: vec Event;
+ };
+type Result_8 = 
+ variant {
+   err: text;
+   ok: TreasuryCommitment;
+ };
+type Result_7 = 
+ variant {
+   err: text;
+   ok: nat64;
+ };
+type Result_6 = 
+ variant {
+   err: text;
+   ok: vec AIProposalEvaluation;
+ };
+type Result_5 = 
+ variant {
+   err: text;
+   ok: Token;
+ };
+type Result_4 = 
+ variant {
+   err: text;
+   ok: nat;
+ };
+type Result_30 = 
+ variant {
+   err: text;
+   ok: AIAgentFund;
+ };
+type Result_3 = 
+ variant {
+   err: text;
+   ok: Investment;
+ };
+type Result_29 = 
+ variant {
+   err: text;
+   ok: GroupFund;
+ };
+type Result_28 = 
+ variant {
+   err: text;
+   ok: GroupProposal;
+ };
+type Result_27 = 
+ variant {
+   err: text;
+   ok:
+    record {
+      canManage: bool;
+      canPublish: bool;
+      customIds: vec nat;
+      networks: vec Network;
+      tokens: vec Token;
+    };
+ };
+type Result_26 = 
+ variant {
+   err: text;
+   ok: vec Currency__1;
+ };
+type Result_25 = 
+ variant {
+   err: text;
+   ok:
+    record {
+      decision: Decision;
+      latestReview: opt Review;
+      reviews: vec Review;
+    };
+ };
+type Result_24 = 
+ variant {
+   err: text;
+   ok:
+    vec
+     record {
+       closed: bool;
+       decisionId: nat;
+       investmentId: nat;
+       reviewAt: opt int;
+       revision: nat;
+     };
+ };
+type Result_23 = 
+ variant {
+   err: text;
+   ok:
+    record {
+      decisionCount: nat;
+      decisions: vec Decision;
+      policies: vec Policy;
+      policy: opt Policy;
+      policyCount: nat;
+    };
+ };
+type Result_22 = 
+ variant {
+   err: text;
+   ok:
+    record {
+      canWrite: bool;
+      currencies: vec Currency__1;
+      linkedEventIds: vec nat;
+      locations: vec Location;
+      positions: vec Position;
+    };
+ };
+type Result_21 = 
+ variant {
+   err: text;
+   ok: vec principal;
+ };
+type Result_20 = 
+ variant {
+   err: text;
+   ok: record {
+         owner: principal;
+         subaccount: blob;
+       };
+ };
+type Result_2 = 
+ variant {
+   err: text;
+   ok;
+ };
+type Result_19 = 
+ variant {
+   err: text;
+   ok: vec Balance;
+ };
+type Result_18 = 
+ variant {
+   err: text;
+   ok: vec record {
+             currency: Currency__1;
+             proposal: GroupProposal;
+           };
+ };
+type Result_17 = 
+ variant {
+   err: text;
+   ok: opt IcrcPayoutStatus;
+ };
+type Result_16 = 
+ variant {
+   err: text;
+   ok: Currency__1;
+ };
+type Result_15 = 
+ variant {
+   err: text;
+   ok: vec Event__1;
+ };
+type Result_14 = 
+ variant {
+   err: text;
+   ok: vec Investment;
+ };
+type Result_13 = 
+ variant {
+   err: text;
+   ok: vec Receipt;
+ };
+type Result_12 = 
+ variant {
+   err: text;
+   ok: vec Asset;
+ };
+type Result_11 = 
+ variant {
+   err: text;
+   ok: vec ManagerEvent;
+ };
+type Result_10 = 
+ variant {
+   err: text;
+   ok: record {
+         entries: vec Receipt;
+         next: opt nat;
+       };
+ };
+type Result_1 = 
+ variant {
+   err: text;
+   ok: Reply;
+ };
+type Result = 
+ variant {
+   err: text;
+   ok: Asset;
+ };
+type Reply = 
+ variant {
+   location: Location;
+   movement: Movement;
+   position: Binding;
+ };
+type Receipt = 
+ record {
+   at: int;
+   caller: principal;
+   fundId: nat;
+   operation: Operation__1;
+   reply: Reply;
+   requestId: text;
+ };
+type PowerChange = 
+ record {
+   amount: nat64;
+   source: Donation;
+   timestamp: int;
+ };
+type Position = 
+ record {
+   asset: Asset;
+   decimals: nat8;
+   definition: Definition;
+   locationId: nat;
+   name: text;
+   unit: text;
+ };
+type Policy = 
+ record {
+   at: int;
+   by: principal;
+   fundId: nat;
+   revision: nat;
+   rules: Rules;
+ };
+type Operation__3 = 
+ variant {
+   create: Metadata;
+   "record":
+    record {
+      action: Action;
+      expectedRevision: nat;
+      id: nat;
+      note: text;
+    };
+ };
+type Operation__2 = 
+ variant {
+   decision: DecisionInput;
+   policy: record {
+             expectedRevision: nat;
+             rules: Rules;
+           };
+ };
+type Operation__1 = 
+ variant {
+   addLocation: record {
+                  kind: Kind;
+                  name: text;
+                };
+   addWalletAccount:
+    record {
+      address: text;
+      expectedRevision: nat;
+      id: nat;
+      network: text;
+    };
+   bind:
+    record {
+      assetId: nat;
+      definition: Definition;
+      expectedRevision: nat;
+      locationId: nat;
+    };
+   create:
+    record {
+      definition: Definition;
+      locationId: nat;
+      note: text;
+      quantity: nat;
+    };
+   materializeWalletAccount:
+    record {
+      address: text;
+      expectedRevision: nat;
+      id: nat;
+      network: text;
+    };
+   move:
+    record {
+      fee: nat;
+      note: text;
+      quantity: nat;
+      sourceId: nat;
+      sourceRevision: nat;
+      targetId: nat;
+      targetRevision: nat;
+    };
+   setLocationNetwork:
+    record {
+      address: text;
+      expectedRevision: nat;
+      id: nat;
+      network: text;
+    };
+   updateLocation:
+    record {
+      enabled: bool;
+      expectedRevision: nat;
+      id: nat;
+      name: text;
+    };
+ };
+type Operation = 
+ variant {
+   change:
+    record {
+      assetId: nat;
+      change: Change;
+      expectedRevision: nat;
+      note: text;
+    };
+   create: NewAsset;
+ };
+type NewGrant = 
+ record {
+   amount: nat64;
+   category: text;
+   currency: Currency;
+   description: text;
+   proofs: vec text;
+   recipient: text;
+   title: text;
+ };
+type NewAsset = 
+ record {
+   category: text;
+   decimals: nat8;
+   name: text;
+   note: text;
+   quantity: nat;
+   source: opt AssetRef;
+   unit: text;
+ };
+type Network = 
+ record {
+   enabled: bool;
+   family: variant {
+             bitcoin;
+             evm;
+             icp;
+             other;
+             solana;
+           };
+   id: text;
+   name: text;
+ };
+type Movement = 
+ record {
+   at: int;
+   fee: nat;
+   fundId: nat;
+   id: nat;
+   note: text;
+   performedBy: principal;
+   quantity: nat;
+   sourceEventId: nat;
+   sourceId: nat;
+   targetEventId: nat;
+   targetId: nat;
+ };
+type Metadata = 
+ record {
+   assetName: text;
+   currency: text;
+   currencyId: text;
+   decimals: nat8;
+   definition: Definition;
+   moneyDecimals: nat8;
+   name: text;
+   unit: text;
+ };
+type Member = 
+ record {
+   name: text;
+   "principal": principal;
+   votingPower: nat;
+ };
+type ManagerEvent = 
+ record {
+   at: int;
+   fundId: nat;
+   granted: bool;
+   performedBy: principal;
+   "principal": principal;
+ };
+type Location = 
+ record {
+   createdAt: int;
+   enabled: bool;
+   fundId: nat;
+   id: nat;
+   kind: Kind;
+   name: text;
+   revision: nat;
+ };
+type Kind = 
+ variant {
+   bank: text;
+   blockchain: text;
+   brokerage: text;
+   cash: text;
+   chainAccount: record {
+                   address: text;
+                   network: text;
+                 };
+   custodian: text;
+   exchange: text;
+   hardwareWallet: text;
+   multiChainWallet:
+    record {
+      accounts: vec record {
+                      address: text;
+                      network: text;
+                    };
+      reference: text;
+    };
+   other: text;
+   smartContract: text;
+   storage: text;
+   wallet: record {
+             owner: principal;
+             subaccount: opt blob;
+           };
+   walletAccount: record {
+                    address: text;
+                    network: text;
+                    parentId: nat;
+                  };
+ };
+type Investment = 
+ record {
+   accounts: vec Account;
+   cost: nat;
+   createdAt: int;
+   createdBy: principal;
+   expenses: nat;
+   fundId: nat;
+   id: nat;
+   income: nat;
+   invested: nat;
+   metadata: Metadata;
+   proceeds: nat;
+   quantity: nat;
+   realized: int;
+   revision: nat;
+   valuation: opt Valuation__1;
+ };
+type Input__1 = 
+ record {
+   assetKey: text;
+   contract: text;
+   decimals: nat8;
+   enabled: bool;
+   name: text;
+   network: text;
+   source: text;
+   standard: text;
+   symbol: text;
+   verified: bool;
+ };
+type Input = 
+ record {
+   conclusion: text;
+   decisionId: nat;
+   expectedRevision: nat;
+   investmentRevision: nat;
+   nextAction: text;
+   nextReviewAt: opt int;
+   outcome: variant {
+              adjust;
+              close;
+              maintain;
+            };
+   policyRevision: nat;
+ };
+type IcrcPayoutStatus = 
+ variant {
+   paid: nat64;
+   paying: nat64;
+   reconciliationRequired: nat64;
+ };
+type IcrcDonationReceipt = 
+ record {
+   amount: nat64;
+   blockIndex: nat;
+   decimals: nat8;
+   donor: principal;
+   ledger: principal;
+   rate: nat64;
+   score: nat64;
+   timestamp: int;
+ };
+type HoldingStatus = 
+ variant {
+   disposed;
+   held;
+   locked;
+ };
+type GroupProposal = 
+ record {
+   amount: nat;
+   createdAt: int;
+   description: text;
+   groupId: nat;
+   id: nat;
+   noVotes: vec principal;
+   recipient: principal;
+   status: variant {
+             accepted;
+             active;
+             executed;
+             rejected;
+           };
+   title: text;
+   yesVotes: vec principal;
+ };
+type GroupFund = 
+ record {
+   account: vec nat8;
+   balance: nat;
+   createdAt: int;
+   creator: principal;
+   currency: Currency;
+   description: text;
+   id: nat;
+   isPublic: bool;
+   members: vec Member;
+   name: text;
+   proposals: vec nat;
+ };
+type Grant = 
+ record {
+   amount: nat64;
+   applicant: principal;
+   category: text;
+   comments: vec Comment;
+   currency: Currency;
+   description: text;
+   grantId: int;
+   grantStatus: Status;
+   proofs: vec text;
+   recipient: text;
+   submitime: int;
+   title: text;
+   votingStatus: opt VotingStatus;
+ };
+type Event__1 = 
+ record {
+   at: int;
+   fundId: nat;
+   id: nat;
+   investmentId: nat;
+   operation: Operation__3;
+   performedBy: principal;
+ };
+type EventKind = 
+ variant {
+   change: Change;
+   opening;
+ };
+type Event = 
+ record {
+   after: Asset;
+   assetId: nat;
+   at: int;
+   delta: int;
+   fundId: nat;
+   id: nat;
+   kind: EventKind;
+   note: text;
+   performedBy: principal;
+ };
+type Donation = 
+ record {
+   amount: nat64;
+   blockIndex: nat64;
+   currency: Currency;
+   donorId: principal;
+   isConfirmed: bool;
+   timestamp: int;
+ };
+type Definition = 
+ variant {
+   asset: nat;
+   currency: text;
+ };
+type DecisionInput = 
+ record {
+   action: variant {
+             add;
+             exit;
+             hold;
+             reduce;
+             review;
+           };
+   investmentId: nat;
+   investmentRevision: nat;
+   policyRevision: nat;
+   rationale: text;
+   reviewAt: int;
+ };
+type Decision = 
+ record {
+   at: int;
+   by: principal;
+   fundId: nat;
+   id: nat;
+   input: DecisionInput;
+   policy: opt Policy;
+ };
+type Currency__1 = 
+ record {
+   decimals: nat8;
+   enabled: bool;
+   id: text;
+   ledger: opt principal;
+   name: text;
+   symbol: text;
+ };
+type Currency = 
+ variant {
+   ICP;
+   ICRC: text;
+   ckBTC;
+   ckETH;
+   ckUSDC;
+ };
+type Comment = 
+ record {
+   authorId: principal;
+   content: text;
+   timestamp: int;
+ };
+type Change = 
+ variant {
+   archive: bool;
+   decrease: nat;
+   details: record {
+              category: text;
+              name: text;
+              status: HoldingStatus;
+            };
+   increase: nat;
+   reverse: nat;
+   valuation: record {
+                amount: nat;
+                currency: text;
+                decimals: nat8;
+              };
+ };
+type Binding = 
+ record {
+   assetId: nat;
+   at: int;
+   definition: Definition;
+   fundId: nat;
+   locationId: nat;
+   performedBy: principal;
+ };
+type Balance = 
+ record {
+   balance: variant {
+              err: text;
+              ok: nat;
+            };
+   checkedAt: int;
+   currency: Currency__1;
+ };
+type AssetRef = 
+ record {
+   assetId: nat;
+   canisterId: principal;
+   network: text;
+ };
+type Asset = 
+ record {
+   archived: bool;
+   category: text;
+   createdAt: int;
+   decimals: nat8;
+   fundId: nat;
+   id: nat;
+   name: text;
+   quantity: nat;
+   quantityRevision: nat;
+   revision: nat;
+   source: opt AssetRef;
+   status: HoldingStatus;
+   unit: text;
+   valuation: opt Valuation;
+ };
+type Action = 
+ variant {
+   buy: Trade;
+   expense: nat;
+   income: record {
+             amount: nat;
+             fee: nat;
+           };
+   opening: record {
+              amount: nat;
+              locationId: nat;
+              quantity: nat;
+            };
+   sell: Trade;
+   transfer: record {
+               fee: nat;
+               from: nat;
+               quantity: nat;
+               to: nat;
+             };
+   valuation: record {
+                amount: nat;
+                source: text;
+              };
+ };
+type Account = 
+ record {
+   locationId: nat;
+   quantity: nat;
+ };
+type AIStrategy = 
+ variant {
+   aggressive;
+   balanced;
+   conservative;
+   custom;
+ };
+type AIProposalEvaluation = 
+ record {
+   evaluatedAt: int;
+   proposalId: nat;
+   reasoning: text;
+   recommendation: variant {
+                     approve;
+                     reject;
+                     review;
+                   };
+   score: nat;
+ };
+type AIAgentFund = 
+ record {
+   agentConfig: AIAgentConfig;
+   evaluations: vec AIProposalEvaluation;
+   groupFund: GroupFund;
+   lastRunAt: opt int;
+ };
+type AIAgentConfig = 
+ record {
+   autoApproveThreshold: nat;
+   enabled: bool;
+   maxAllocationPct: nat;
+   riskTolerance: nat;
+   strategy: AIStrategy;
+ };
+service : {
+  addConcilMember: (member: principal) -> (Result_4);
+  addFundLedgerCurrency: (fundId: nat, ledgerId: principal) -> (Result_16);
+  addFundManualCurrency: (fundId: nat, code: text, name: text, decimals:
+   nat8) -> (Result_16);
+  addGrantComment: (grantId: nat, content: text) -> (Result_4);
+  addGroupMember: (groupId: nat, memberName: text, memberPrincipal:
+   principal, votingPower: nat) -> (Result_2);
+  applyGrant: (application: NewGrant) -> (Result_4);
+  cancelGrant: (grantId: nat) -> (Result_4);
+  cancelGroupProposal: (groupId: nat, proposalId: nat) -> (Result_2);
+  claimGrant: (grantId: nat) -> (Result_7);
+  commitApprovedGrant: (grantId: nat) -> (Result_8);
+  confirmDonation: (blockIndex: nat64) -> (Result_4);
+  createAIAgentFund: (name: text, description: text, isPublic: bool,
+   strategy: AIStrategy, riskTolerance: nat, maxAllocationPct: nat,
+   autoApproveThreshold: nat) -> (Result_30);
+  createGroup: (name: text, description: text, isPublic: bool, currency:
+   Currency) -> (Result_29);
+  createGroupProposal: (groupId: nat, title: text, description: text,
+   recipient: principal, amount: nat) -> (Result_28);
+  createGroupProposalWithCurrency: (fundId: nat, title: text, description:
+   text, recipient: principal, amount: nat, currencyId: text) -> (Result_28);
+  donate: (amount: nat64, currency: Currency, blockIndex: nat64) ->
+   (Result_4);
+  donateIcrc: (currency: Currency, blockIndex: nat, amount: nat64) ->
+   (Result_4);
+  finalizeGrantVoting: (grantId: nat) -> (Result_4);
+  getAIAgentFund: (groupId: nat) -> (opt AIAgentFund) query;
+  getAllAIAgentFunds: () -> (vec AIAgentFund) query;
+  getAllGrants: () -> (vec Grant) query;
+  getAllGroups: () -> (vec GroupFund) query;
+  getAllProposals: () -> (vec GroupProposal) query;
+  getConcilMembers: () -> (vec principal) query;
+  getDonorCredit: (donor: text) -> (opt nat) query;
+  getExchangeRates: () -> (vec record {
+                                 text;
+                                 nat64;
+                               }) query;
+  getFundAssetCatalog: (fundId: nat) -> (Result_27) query;
+  getFundCurrencies: (fundId: nat) -> (Result_26) query;
+  getFundInvestmentReviewHistory: (fundId: nat, decisionId: nat, afterId:
+   nat, limit: nat) -> (Result_25) query;
+  getFundInvestmentReviewQueue: (fundId: nat) -> (Result_24) query;
+  getFundInvestmentStrategy: (fundId: nat) -> (Result_23) query;
+  getFundLocationPortfolio: (fundId: nat) -> (Result_22) query;
+  getFundPortfolioManagers: (fundId: nat) -> (Result_21) query;
+  getFundTreasuryAccount: (fundId: nat) -> (Result_20) query;
+  getFundTreasuryBalances: (fundId: nat) -> (Result_19);
+  getGlobalAssetCatalog: () ->
+   (record {
+      canManage: bool;
+      networks: vec Network;
+      tokens: vec Token;
+    }) query;
+  getGovernancePower: (userId: principal) -> (opt nat64) query;
+  getGrant: (grantId: nat) -> (opt Grant) query;
+  getGrantComments: (grantId: nat) -> (vec Comment) query;
+  getGrantTreasuryCommitment: (grantId: nat) ->
+   (opt TreasuryCommitment) query;
+  getGrantVotingSnapshot: (grantId: nat) ->
+   (opt
+     record {
+       approvalPercentage: nat;
+       createdAt: int;
+       eligibleVoterCount: nat;
+       legacyRawWeighting: bool;
+       minPowerPercentage: nat;
+       minVotePercentage: nat;
+       totalVotingPower: nat64;
+     }) query;
+  getGrantVotingStatus: (grantId: nat) -> (opt VotingStatus) query;
+  getGrants: (status: vec Status, page: nat) -> (vec Grant) query;
+  getGroup: (groupId: nat) -> (opt GroupFund) query;
+  getGroupProposals: (groupId: nat) -> (vec GroupProposal) query;
+  getGroupProposalsWithCurrency: (fundId: nat) -> (Result_18) query;
+  getIcrcGrantPayoutState: (grantId: nat) -> (Result_17) query;
+  getMainFundDonationTotalsByCurrency: () -> (vec record {
+                                                    text;
+                                                    nat;
+                                                  }) query;
+  getMainFundGovernancePolicy: () -> (nat, nat, nat, nat) query;
+  getMainFundIcpTreasuryState: () ->
+   (record {
+      available: nat64;
+      balance: nat64;
+      "reserved": nat64;
+    });
+  getMyAIAgentFunds: () -> (vec AIAgentFund) query;
+  getMyDonations: () -> (vec Donation) query;
+  getMyGrants: () -> (vec Grant) query;
+  getMyGroups: () -> (vec GroupFund) query;
+  getMyIcrcDonationReceipts: () -> (vec IcrcDonationReceipt) query;
+  getProposal: (proposalId: nat) -> (opt GroupProposal) query;
+  getPublicAIAgentFunds: () -> (vec AIAgentFund) query;
+  getPublicGroups: () -> (vec GroupFund) query;
+  getTotalDonations: () -> (nat64) query;
+  getTotalVotingPower: () -> (nat64) query;
+  getTreasuryCommitments: () -> (vec TreasuryCommitment) query;
+  getVotingPolicy: () -> (nat, nat, nat) query;
+  getVotingPower: (userId: principal) -> (opt VotingPower) query;
+  importGlobalAsset: (fundId: nat, tokenId: nat) -> (Result_16);
+  isConcilMember: (member: principal) -> (bool) query;
+  joinGroup: (groupId: nat) -> (Result_2);
+  listFundInvestmentHistory: (fundId: nat, id: nat, afterId: nat, limit:
+   nat) -> (Result_15) query;
+  listFundInvestments: (fundId: nat, afterId: nat, limit: nat) ->
+   (Result_14) query;
+  listFundLocationHistory: (fundId: nat, offset: nat, limit: nat) ->
+   (Result_13) query;
+  listFundPortfolioAssets: (fundId: nat, afterId: nat, limit: nat,
+   includeArchived: bool) -> (Result_12) query;
+  listFundPortfolioHistory: (fundId: nat, assetId: nat, afterId: nat, limit:
+   nat) -> (Result_9) query;
+  listFundPortfolioManagerHistory: (fundId: nat, offset: nat, limit: 
+   nat) -> (Result_11) query;
+  listRecentFundLocationHistory: (fundId: nat, before: opt nat, limit:
+   nat) -> (Result_10) query;
+  listRecentFundPortfolioHistory: (fundId: nat, assetId: nat, beforeId: 
+   nat, limit: nat) -> (Result_9) query;
+  reconcileIcpGrantPayout: (grantId: nat, paidBlockIndex: opt nat64) ->
+   (Result_8);
+  reconcileIcrcGrantPayout: (grantId: nat, paidBlockIndex: nat64) ->
+   (Result_7);
+  rejectGrant: (grantId: nat) -> (Result_4);
+  removeConcilMember: (member: principal) -> (Result_4);
+  removeGroupMember: (groupId: nat, memberPrincipal: principal) -> (Result_2);
+  runAIEvaluation: (groupId: nat) -> (Result_6);
+  saveFundCustomAsset: (fundId: nat, id: opt nat, expectedRevision: nat,
+   input: Input__1) -> (Result_5);
+  saveGlobalAsset: (id: opt nat, expectedRevision: nat, input: Input__1) ->
+   (Result_5);
+  setAIAgentConfig: (groupId: nat, strategy: AIStrategy, riskTolerance: 
+   nat, maxAllocationPct: nat, autoApproveThreshold: nat, enabled: bool) ->
+   (Result_2);
+  setFundCurrencyEnabled: (fundId: nat, id: text, enabled: bool) ->
+   (Result_2);
+  setFundPortfolioManager: (fundId: nat, member: principal, enabled: 
+   bool) -> (Result_2);
+  setIcrcLedgerGovernanceRate: (ledgerId: principal, rate: nat64) ->
+   (Result_2);
+  startGrantVoting: (grantId: nat) -> (Result_4);
+  startReview: (grantId: nat) -> (Result_4);
+  updateExchangeRates: (currency: Currency, rate: nat64) -> (Result_4);
+  updateGroup: (groupId: nat, name: text, description: text, isPublic:
+   bool) -> (Result_2);
+  updateGroupMemberName: (groupId: nat, memberPrincipal: principal,
+   memberName: text) -> (Result_2);
+  updateGroupMemberVotingPower: (groupId: nat, memberPrincipal: principal,
+   votingPower: nat) -> (Result_2);
+  updateMainFundGovernancePolicy: (newMinVote: nat, newMinPower: nat,
+   newApproval: nat, newMaxAmount: nat) -> (Result_4);
+  updateVotingPolicy: (newMinVote: nat, newMinPower: nat, newMaxAmount:
+   nat) -> (Result_4);
+  voteOnGrant: (grantId: nat, voteType: VoteType) -> (Result_4);
+  voteOnProposal: (groupId: nat, proposalId: nat, voteYes: bool) ->
+   (Result_2);
+  writeFundInvestment: (fundId: nat, requestId: text, operation:
+   Operation__3) -> (Result_3);
+  writeFundInvestmentReview: (fundId: nat, requestId: text, input: Input) ->
+   (Result_2);
+  writeFundInvestmentStrategy: (fundId: nat, requestId: text, operation:
+   Operation__2) -> (Result_2);
+  writeFundLocationPortfolio: (fundId: nat, requestId: text, operation:
+   Operation__1) -> (Result_1);
+  writeFundPortfolio: (fundId: nat, requestId: text, operation: Operation) ->
+   (Result);
+}
