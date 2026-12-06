@@ -56,6 +56,7 @@
         if (key === recoveryKey) { pendingTransfer = null; recovery = ""; }
     }
     let receiptError = "";
+    let historyVersion = 0;
     let donationCurrency = "ICP";
     let donations = [];
     let isAuthed = false;
@@ -70,12 +71,14 @@
         const unsubscribe = globalStore.subscribe((store) => {
             isAuthed = store.isAuthed;
             principal = store.principal;
-            const owner = store.isAuthed ? principal?.toText() : "";
+            const owner = store.isAuthed && principal ? String(principal) : "";
             const nextKey = owner ? "defunds:donation:v1:" + DEFUND_CANISTER_ID + ":" + owner : "";
+            const changed = nextKey !== recoveryKey || agent !== store.agent;
             if (nextKey !== recoveryKey) restorePending(owner);
             backend = store.backend;
             icpledger = store.icpledger;
             agent = store.agent;
+            if (changed) { donations = []; receiptError = ""; void loadDonations(); }
         });
 
         return () => {
@@ -158,10 +161,14 @@
     async function handleConfirm(blockIndex) {
         if (backend && !busy && claimingBlock === null) {
             claimingBlock = blockIndex;
+            const key = recoveryKey;
+            const saved = pendingTransfer;
+            const currentBackend = backend;
             showProgress();
             try {
-                const result = await backend.confirmDonation(blockIndex);
+                const result = await currentBackend.confirmDonation(blockIndex);
                 if ("ok" in result) {
+                    if (saved?.currency === "ICP" && saved.block === String(blockIndex)) clearPending(key);
                     showNotification("Donation confirmed!", "success");
                     await loadDonations();
                 } else {
@@ -176,21 +183,19 @@
         }
     }
     async function loadDonations() {
-        if (backend) {
-            donations = await backend.getMyDonations();
-            try {
-                const receipts = await icrcBackend().getMyIcrcDonationReceipts();
-                donations = [...donations, ...receipts.map(r => ({...r, currency: getCurrencyObjectByName(Object.keys(ledgers).find(k => ledgers[k] === r.ledger.toText()) || r.ledger.toText()), isConfirmed: true}))];
-                receiptError = "";
-            } catch(e) { receiptError = "ICRC history unavailable: " + e.message; }
-            donations.sort((a, b) => Number(b.timestamp) - Number(a.timestamp));
-            console.log("Donations:", donations);
-        }
+        const version = ++historyVersion;
+        const currentBackend = backend;
+        if (!isAuthed || !currentBackend || !agent) return;
+        const api = icrcBackend();
+        const results = await Promise.allSettled([currentBackend.getMyDonations(), api.getMyIcrcDonationReceipts()]);
+        if (version !== historyVersion) return;
+        const [icp, icrc] = results;
+        donations = [
+            ...(icp.status === "fulfilled" ? icp.value : []),
+            ...(icrc.status === "fulfilled" ? icrc.value.map(r => ({...r, currency: getCurrencyObjectByName(Object.keys(ledgers).find(k => ledgers[k] === r.ledger.toText()) || r.ledger.toText()), isConfirmed: true})) : [])
+        ].sort((a,b) => a.timestamp > b.timestamp ? -1 : a.timestamp < b.timestamp ? 1 : 0);
+        receiptError = [icp.status === "rejected" ? "ICP history unavailable" : "", icrc.status === "rejected" ? "ICRC history unavailable" : ""].filter(Boolean).join("; ");
     }
-
-    onMount(() => {
-        loadDonations();
-    });
 </script>
 
 <div class="donation-panel mt-8">
