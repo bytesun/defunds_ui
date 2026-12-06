@@ -1,4 +1,5 @@
 <script>
+    import { formatTokenAmount } from '$lib/utils/currency.utils';
 	import { onMount } from 'svelte';
 	import { Principal } from '@dfinity/principal';
 	import { Actor } from '@dfinity/agent';
@@ -18,7 +19,7 @@
 	let rateInput = '';
 	let rateModal = false;
 	let loadVersion = 0;
-	function exact(n,d) { const s = String(n).padStart(d+1,'0'); return d ? s.slice(0,-d)+'.'+s.slice(-d) : s; }
+	const exact = formatTokenAmount;
 	async function loadCurrencies() {
 		if (!agent) return;
 		const version = ++loadVersion;
