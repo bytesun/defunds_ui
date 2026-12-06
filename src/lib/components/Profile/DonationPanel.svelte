@@ -30,6 +30,31 @@
     let claimAmount = "";
     let claimCurrency = "ckUSDC";
     let recovery = "";
+    let pendingTransfer = null;
+    let recoveryKey = "";
+    function restorePending(owner) {
+        recoveryKey = owner ? "defunds:donation:v1:" + DEFUND_CANISTER_ID + ":" + owner : "";
+        pendingTransfer = null; recovery = "";
+        claimBlock = ""; claimAmount = "";
+        if (!recoveryKey) return;
+        try {
+            const raw = localStorage.getItem(recoveryKey);
+            if (!raw) return;
+            pendingTransfer = JSON.parse(raw);
+            recovery = pendingTransfer.block == null ? "Transfer outcome unknown. Check your ledger history before sending again." : pendingTransfer.currency + " / Block " + pendingTransfer.block;
+            claimCurrency = pendingTransfer.currency;
+            claimAmount = formatAmount(BigInt(pendingTransfer.amount), getDecimalsByCurrency(claimCurrency));
+            claimBlock = pendingTransfer.block ?? "";
+        } catch (_) { recovery = "Recovery storage unavailable or damaged. Verify previous transfers before donating."; }
+    }
+    function persistPending(key, record) {
+        localStorage.setItem(key, JSON.stringify(record));
+        if (key === recoveryKey) { pendingTransfer = record; recovery = record.block == null ? "Transfer outcome unknown; verify ledger history." : record.currency + " / Block " + record.block; }
+    }
+    function clearPending(key) {
+        localStorage.removeItem(key);
+        if (key === recoveryKey) { pendingTransfer = null; recovery = ""; }
+    }
     let receiptError = "";
     let donationCurrency = "ICP";
     let donations = [];
@@ -45,6 +70,9 @@
         const unsubscribe = globalStore.subscribe((store) => {
             isAuthed = store.isAuthed;
             principal = store.principal;
+            const owner = store.isAuthed ? principal?.toText() : "";
+            const nextKey = owner ? "defunds:donation:v1:" + DEFUND_CANISTER_ID + ":" + owner : "";
+            if (nextKey !== recoveryKey) restorePending(owner);
             backend = store.backend;
             icpledger = store.icpledger;
             agent = store.agent;
@@ -61,6 +89,9 @@
         busy = true;
         showProgress();
         const currency = donationCurrency;
+        const key = recoveryKey;
+        const currentAgent = agent;
+        const currentBackend = backend;
         try {
             const amount = parseAmount(donationAmount, currency);
             const api = icrcBackend();
@@ -69,16 +100,26 @@
                 const rate = rates.find(([id]) => id === ledgers[currency])?.[1];
                 if (!rate || amount * rate / 10n ** BigInt(getDecimalsByCurrency(currency)) === 0n) throw new Error("Currency not enabled or donation below minimum governance credit");
             }
-            const ledger = Actor.createActor(ledgerIdl, {agent, canisterId: ledgers[currency]});
+            const ledger = Actor.createActor(ledgerIdl, {agent:currentAgent, canisterId: ledgers[currency]});
             const fee = await ledger.icrc1_fee();
-            const result = await ledger.icrc1_transfer({from_subaccount: [], to: {owner: Principal.fromText(DEFUND_CANISTER_ID), subaccount: []}, amount, fee: [fee], memo: [], created_at_time: []});
-            if (!("Ok" in result)) throw new Error("Ledger rejected transfer: " + Object.keys(result.Err)[0]);
-            const block = result.Ok;
+            if (!key || key !== recoveryKey || currentAgent !== agent) throw new Error("Account changed; restart donation");
+            if (localStorage.getItem(key)) throw new Error("An unresolved donation already exists");
+            const createdAt = BigInt(Date.now()) * 1000000n;
+            const record = {currency, amount:String(amount), fee:String(fee), createdAt:String(createdAt), block:null};
+            persistPending(key, record);
+            const result = await ledger.icrc1_transfer({from_subaccount: [], to: {owner: Principal.fromText(DEFUND_CANISTER_ID), subaccount: []}, amount, fee: [fee], memo: [], created_at_time: [createdAt]});
+            if (!("Ok" in result) && !("Duplicate" in result.Err)) {
+                clearPending(key);
+                throw new Error("Ledger rejected transfer: " + Object.keys(result.Err)[0]);
+            }
+            const block = "Ok" in result ? result.Ok : result.Err.Duplicate.duplicate_of;
+            persistPending(key, {...record,block:String(block)});
+            if (key !== recoveryKey || currentAgent !== agent) throw new Error("Account changed; claim from original account");
             recovery = currency + " / Block " + block + " / Amount " + formatAmount(amount, getDecimalsByCurrency(currency));
             claimCurrency = currency; claimBlock = String(block); claimAmount = formatAmount(amount, getDecimalsByCurrency(currency));
-            const credited = currency === "ICP" ? await backend.donate(amount, {ICP: null}, block) : await api.donateIcrc(getCurrencyObjectByName(currency), block, amount);
+            const credited = currency === "ICP" ? await currentBackend.donate(amount, {ICP: null}, block) : await api.donateIcrc(getCurrencyObjectByName(currency), block, amount);
             if (!("ok" in credited)) throw new Error("Transfer succeeded; claim required: " + credited.err);
-            recovery = "";
+            clearPending(key);
             showNotification("Donation recorded", "success");
             await loadDonations();
         } catch (e) { showNotification(e.message, "error"); }
@@ -87,14 +128,16 @@
     async function retryClaim() {
         if (!isAuthed || busy || claimingBlock !== null) return;
         busy = true;
+        const key = recoveryKey;
+        const saved = pendingTransfer;
         try {
             if (!/^\d+$/.test(claimBlock.trim())) throw new Error("Invalid block index");
             const block = BigInt(claimBlock.trim());
-            if (block > max) throw new Error("Block index too large");
+            if (claimCurrency === "ICP" && block > max) throw new Error("Block index too large");
             const amount = parseAmount(claimAmount, claimCurrency);
             const result = claimCurrency === "ICP" ? await backend.donate(amount, {ICP: null}, block) : await icrcBackend().donateIcrc(getCurrencyObjectByName(claimCurrency), block, amount);
             if (!("ok" in result)) throw new Error(result.err);
-            recovery = "";
+            if (saved && saved.currency === claimCurrency && saved.amount === String(amount) && saved.block === String(block)) clearPending(key);
             await loadDonations();
             showNotification("Donation recorded", "success");
         } catch(e) { showNotification(e.message, "error"); }
