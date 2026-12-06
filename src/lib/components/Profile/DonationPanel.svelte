@@ -2,7 +2,25 @@
     import { onMount } from "svelte";
     import { globalStore } from "$lib/store";
     import { Principal } from "@dfinity/principal";
-    import { ICP_TOKEN_DECIMALS, DEFUND_CANISTER_ID } from "$lib/constants";
+    import { DEFUND_CANISTER_ID, ICP_LEDGER_CANISTER_ID, ckUSDC_LEDGER_CANISTER_ID, ckBTC_LEDGER_CANISTER_ID, ckETH_LEDGER_CANISTER_ID } from "$lib/constants";
+    import { Actor } from "@dfinity/agent";
+    import { IDL } from "@dfinity/candid";
+    const ledgers = { ICP: ICP_LEDGER_CANISTER_ID, ckUSDC: ckUSDC_LEDGER_CANISTER_ID, ckBTC: ckBTC_LEDGER_CANISTER_ID, ckETH: ckETH_LEDGER_CANISTER_ID };
+    const max = 18446744073709551615n;
+    const currencyIdl = IDL.Variant({ ICP: IDL.Null, ckUSDC: IDL.Null, ckBTC: IDL.Null, ckETH: IDL.Null, ICRC: IDL.Text });
+    const resultIdl = IDL.Variant({ok: IDL.Nat, err: IDL.Text});
+    const receiptIdl = IDL.Record({donor: IDL.Principal, ledger: IDL.Principal, blockIndex: IDL.Nat, amount: IDL.Nat64, decimals: IDL.Nat8, rate: IDL.Nat64, score: IDL.Nat64, timestamp: IDL.Int});
+    const donationIdl = () => IDL.Service({getExchangeRates: IDL.Func([], [IDL.Vec(IDL.Tuple(IDL.Text, IDL.Nat64))], ["query"]), donateIcrc: IDL.Func([currencyIdl, IDL.Nat, IDL.Nat64], [resultIdl], []), getMyIcrcDonationReceipts: IDL.Func([], [IDL.Vec(receiptIdl)], ["query"])});
+    const ledgerIdl = () => IDL.Service({icrc1_fee: IDL.Func([], [IDL.Nat], ["query"]), icrc1_transfer: IDL.Func([IDL.Record({from_subaccount: IDL.Opt(IDL.Vec(IDL.Nat8)), to: IDL.Record({owner: IDL.Principal, subaccount: IDL.Opt(IDL.Vec(IDL.Nat8))}), amount: IDL.Nat, fee: IDL.Opt(IDL.Nat), memo: IDL.Opt(IDL.Vec(IDL.Nat8)), created_at_time: IDL.Opt(IDL.Nat64)})], [IDL.Variant({Ok: IDL.Nat, Err: IDL.Variant({BadFee: IDL.Record({expected_fee: IDL.Nat}), BadBurn: IDL.Record({min_burn_amount: IDL.Nat}), InsufficientFunds: IDL.Record({balance: IDL.Nat}), TooOld: IDL.Null, CreatedInFuture: IDL.Record({ledger_time: IDL.Nat64}), TemporarilyUnavailable: IDL.Null, Duplicate: IDL.Record({duplicate_of: IDL.Nat}), GenericError: IDL.Record({error_code: IDL.Nat, message: IDL.Text})})})], [])});
+    function parseAmount(value, currency) {
+        const d = getDecimalsByCurrency(currency);
+        const m = /^(\\d+)(?:\\.(\\d+))?$/.exec(String(value).trim());
+        if (!m || (m[2] || "").length > d) throw new Error("Invalid amount or precision");
+        const n = BigInt(m[1]) * 10n ** BigInt(d) + BigInt((m[2] || "").padEnd(d, "0"));
+        if (n <= 0n || n > max) throw new Error("Amount outside supported range");
+        return n;
+    }
+    function formatAmount(n, d) { const s = String(n).padStart(d + 1, "0"); return d ? s.slice(0, -d) + "." + s.slice(-d) : s; }
     import {
         getCurrencyName,
         getCurrencyObjectByName,
@@ -11,7 +29,14 @@
     import { showProgress, hideProgress } from "$lib/stores/progress";
     import { showNotification } from "$lib/stores/notification";
 
-    let donationAmount = 0.01;
+    let donationAmount = "0.01";
+    let agent;
+    let busy = false;
+    let claimBlock = "";
+    let claimAmount = "";
+    let claimCurrency = "ckUSDC";
+    let recovery = "";
+    let receiptError = "";
     let donationCurrency = "ICP";
     let donations = [];
     let isAuthed = false;
@@ -28,6 +53,7 @@
             principal = store.principal;
             backend = store.backend;
             icpledger = store.icpledger;
+            agent = store.agent;
         });
 
         return () => {
@@ -35,70 +61,50 @@
         };
     });
 
+    function icrcBackend() { return Actor.createActor(donationIdl, {agent, canisterId: DEFUND_CANISTER_ID}); }
     async function handleDonate() {
-        if (backend && icpledger && donationAmount > 0) {
-            showProgress();
-            try {
-                showProgress();
-
-                let transResult = await icpledger.icrc1_transfer({
-                    from_subaccount: [],
-                    to: {
-                        owner: Principal.fromText(DEFUND_CANISTER_ID),
-                        subaccount: [],
-                    },
-                    amount: BigInt(donationAmount * ICP_TOKEN_DECIMALS),
-                    fee: [],
-                    memo: [],
-                    created_at_time: [],
-                });
-                if ("Ok" in transResult) {
-                    // Success case
-                    const blockIndex = transResult.Ok;
-                    showNotification(
-                        "Transfer successful! Block: " + blockIndex,
-                        "success",
-                    );
-
-                    // Update donation record
-                    const result = await backend.donate(
-                        BigInt(donationAmount * ICP_TOKEN_DECIMALS),
-                        getCurrencyObjectByName(donationCurrency),
-                        blockIndex,
-                    );
-
-                    if (result.ok) {
-                        // Refresh donations list
-                        showNotification("Donation successful!", "success");
-                        loadDonations();
-                    } else {
-                        showNotification("Donation failed!", "error");
-                    }
-
-                } else {
-                    let errorMessage = "";
-                    const error = transResult.Err;
-
-                    if ("InsufficientFunds" in error) {
-                        errorMessage = `Insufficient balance: ${error.InsufficientFunds.balance}`;
-                    } else if ("BadFee" in error) {
-                        errorMessage = `Invalid fee: ${error.BadFee.expected_fee}`;
-                    } else if ("TooOld" in error) {
-                        errorMessage = "Transaction expired";
-                    } else if ("CreatedInFuture" in error) {
-                        errorMessage = "Invalid creation time";
-                    } else {
-                        errorMessage = "Transaction failed";
-                    }
-
-                    showNotification(errorMessage, "error");
-                }
-
-                hideProgress();
-            } finally {
-                hideProgress();
+        if (!isAuthed || !agent || busy) return;
+        busy = true;
+        showProgress();
+        const currency = donationCurrency;
+        try {
+            const amount = parseAmount(donationAmount, currency);
+            const api = icrcBackend();
+            if (currency !== "ICP") {
+                const rates = await api.getExchangeRates();
+                const rate = rates.find(([id]) => id === ledgers[currency])?.[1];
+                if (!rate || amount * rate / 10n ** BigInt(getDecimalsByCurrency(currency)) === 0n) throw new Error("Currency not enabled or donation below minimum governance credit");
             }
-        }
+            const ledger = Actor.createActor(ledgerIdl, {agent, canisterId: ledgers[currency]});
+            const fee = await ledger.icrc1_fee();
+            const result = await ledger.icrc1_transfer({from_subaccount: [], to: {owner: Principal.fromText(DEFUND_CANISTER_ID), subaccount: []}, amount, fee: [fee], memo: [], created_at_time: []});
+            if (!("Ok" in result)) throw new Error("Ledger rejected transfer: " + Object.keys(result.Err)[0]);
+            const block = result.Ok;
+            recovery = currency + " / Block " + block + " / Amount " + formatAmount(amount, getDecimalsByCurrency(currency));
+            claimCurrency = currency; claimBlock = String(block); claimAmount = formatAmount(amount, getDecimalsByCurrency(currency));
+            const credited = currency === "ICP" ? await backend.donate(amount, {ICP: null}, block) : await api.donateIcrc(getCurrencyObjectByName(currency), block, amount);
+            if (!("ok" in credited)) throw new Error("Transfer succeeded; claim required: " + credited.err);
+            recovery = "";
+            showNotification("Donation recorded", "success");
+            await loadDonations();
+        } catch (e) { showNotification(e.message, "error"); }
+        finally { busy = false; hideProgress(); }
+    }
+    async function retryClaim() {
+        if (!isAuthed || busy) return;
+        busy = true;
+        try {
+            if (!/^\\d+$/.test(claimBlock.trim())) throw new Error("Invalid block index");
+            const block = BigInt(claimBlock.trim());
+            if (block > max) throw new Error("Block index too large");
+            const amount = parseAmount(claimAmount, claimCurrency);
+            const result = claimCurrency === "ICP" ? await backend.donate(amount, {ICP: null}, block) : await icrcBackend().donateIcrc(getCurrencyObjectByName(claimCurrency), block, amount);
+            if (!("ok" in result)) throw new Error(result.err);
+            recovery = "";
+            await loadDonations();
+            showNotification("Donation recorded", "success");
+        } catch(e) { showNotification(e.message, "error"); }
+        finally { busy = false; }
     }
     async function handleConfirm(blockIndex) {
         if (backend && claimingBlock === null) {
@@ -123,6 +129,11 @@
     async function loadDonations() {
         if (backend) {
             donations = await backend.getMyDonations();
+            try {
+                const receipts = await icrcBackend().getMyIcrcDonationReceipts();
+                donations = [...donations, ...receipts.map(r => ({...r, currency: getCurrencyObjectByName(Object.keys(ledgers).find(k => ledgers[k] === r.ledger.toText()) || r.ledger.toText()), isConfirmed: true}))];
+                receiptError = "";
+            } catch(e) { receiptError = "ICRC history unavailable: " + e.message; }
             donations.sort((a, b) => Number(b.timestamp) - Number(a.timestamp));
             console.log("Donations:", donations);
         }
@@ -140,7 +151,7 @@
 
         <div class="flex flex-col sm:flex-row gap-3 sm:gap-4">
             <input
-                type="number"
+                type="text" inputmode="decimal"
                 bind:value={donationAmount}
                 placeholder="Amount"
                 class="w-full sm:flex-1 px-4 py-2 border rounded-lg text-sm sm:text-base text-slate-900 placeholder:text-slate-400"
@@ -151,16 +162,27 @@
                 bind:value={donationCurrency}
                 class="w-full sm:w-auto px-4 py-2 border rounded-lg text-sm sm:text-base text-slate-900"
             >
-                <option selected value="ICP">ICP</option>
+                {#each Object.keys(ledgers) as currency}<option value={currency}>{currency}</option>{/each}
 
             </select>
             <button
-                on:click={handleDonate}
+                on:click={handleDonate} disabled={busy || !isAuthed || !!recovery}
                 class="w-full sm:w-auto bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 text-sm sm:text-base transition-colors"
             >
                 Donate
             </button>
         </div>
+    </div>
+    <div class="bg-white rounded-lg p-4 mb-6">
+        <h3 class="font-semibold">Claim existing transfer</h3>
+        {#if recovery}<p class="text-amber-700">Transfer sent. Save this receipt; do not transfer again: {recovery}</p>{/if}
+        <div class="flex flex-wrap gap-2 mt-3">
+            <select bind:value={claimCurrency} class="border rounded p-2">{#each Object.keys(ledgers) as currency}<option value={currency}>{currency}</option>{/each}</select>
+            <input bind:value={claimBlock} placeholder="Block index" class="border rounded p-2" />
+            <input bind:value={claimAmount} placeholder="Amount" class="border rounded p-2" />
+            <button disabled={busy || !isAuthed} on:click={retryClaim} class="bg-blue-600 text-white rounded p-2">Claim transfer</button>
+        </div>
+        {#if receiptError}<p class="text-amber-700">{receiptError}</p>{/if}
     </div>
     <!-- Donation List -->
     <div class="bg-white rounded-lg p-6 shadow-sm">
@@ -184,7 +206,7 @@
                     </div>
                     <div class="flex items-center gap-4">
                         <div class="text-lg font-semibold text-green-600">
-                            {Number(donation.amount) / 10 ** getDecimalsByCurrency(getCurrencyName(donation.currency))}
+                            {formatAmount(donation.amount, donation.decimals ?? getDecimalsByCurrency(getCurrencyName(donation.currency)))}
                             {getCurrencyName(donation.currency)}
                         </div>
                         {#if !donation.isConfirmed}
