@@ -46,6 +46,8 @@
     });
 
     let showApplicationModal = false;
+    let submitting = false;
+    let claiming = false;
     let applications = [];
     let treasuryState = null;
     let riskThreshold = null;
@@ -87,7 +89,6 @@
             application.grantStatus === "approved" &&
             (status === "committed" ||
                 status === "awaitingFunding" ||
-                status === "paying" ||
                 status === "approved")
         );
     }
@@ -144,6 +145,7 @@
     }
 
     async function handleSubmit() {
+        if (submitting || !isAuthed || !backend) return;
         const amount = parseAmount(formData.amount, getDecimalsByCurrency(formData.currency));
         if (amount === null) {
             showNotification('Enter a positive amount with valid currency precision.', 'error');
@@ -157,7 +159,7 @@
                 recipient = recipient.toLowerCase();
             } else {
                 const p = Principal.fromText(recipient);
-                if (p.isAnonymous()) throw new Error("Anonymous recipient is not supported");
+                if (p.isAnonymous() || p.toText() === DEFUND_CANISTER_ID) throw new Error("Anonymous recipient is not supported");
                 recipient = p.toText();
             }
         } catch (e) { showNotification(e.message, "error"); return; }
@@ -170,7 +172,7 @@
             category: formData.category,
             proofs: formData.proofs,
         };
-        console.log(grant);
+        submitting = true;
         showProgress();
         try {
             let result = await backend.applyGrant(grant);
@@ -188,6 +190,7 @@
         } catch (error) {
             showNotification(error.message, "error");
         } finally {
+            submitting = false;
             hideProgress();
         }
     }
@@ -207,7 +210,8 @@
     }
 
     async function claimGrant(grantId) {
-        if (backend) {
+        if (backend && isAuthed && !claiming) {
+            claiming = true;
             showProgress();
             try {
                 const result = await backend.claimGrant(grantId);
@@ -223,6 +227,7 @@
                     "error",
                 );
             } finally {
+                claiming = false;
                 hideProgress();
             }
         }
@@ -245,19 +250,19 @@
             <div class="rounded-xl border border-slate-200 bg-white p-4">
                 <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Treasury balance</div>
                 <div class="mt-1 text-lg font-semibold text-slate-900">
-                    {(Number(treasuryState.balance) / 100_000_000).toFixed(4)} ICP
+                    {exact(treasuryState.balance,8)} ICP
                 </div>
             </div>
             <div class="rounded-xl border border-slate-200 bg-white p-4">
                 <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Reserved</div>
                 <div class="mt-1 text-lg font-semibold text-slate-900">
-                    {(Number(treasuryState.reserved) / 100_000_000).toFixed(4)} ICP
+                    {exact(treasuryState.reserved,8)} ICP
                 </div>
             </div>
             <div class="rounded-xl border border-slate-200 bg-white p-4">
                 <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Available</div>
                 <div class="mt-1 text-lg font-semibold text-slate-900">
-                    {(Number(treasuryState.available) / 100_000_000).toFixed(4)} ICP
+                    {exact(treasuryState.available,8)} ICP
                 </div>
             </div>
         </div>
@@ -451,7 +456,7 @@
                             on:click={() => (showApplicationModal = false)}
                             >Cancel</button
                         >
-                        <button type="submit" class="submit-btn">Submit</button>
+                        <button type="submit" disabled={submitting || !isAuthed} class="submit-btn">{submitting ? "Submitting…" : "Submit"}</button>
                     </div>
                 </form>
             </div>
