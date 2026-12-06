@@ -1,6 +1,52 @@
 <script>
 	import { onMount } from 'svelte';
 	import { Principal } from '@dfinity/principal';
+	import { Actor } from '@dfinity/agent';
+	import { IDL } from '@dfinity/candid';
+	import { DEFUND_CANISTER_ID, ckUSDC_LEDGER_CANISTER_ID, ckBTC_LEDGER_CANISTER_ID, ckETH_LEDGER_CANISTER_ID } from '$lib/constants';
+	const tokens = [{symbol:'ckUSDC',id:ckUSDC_LEDGER_CANISTER_ID,decimals:6},{symbol:'ckBTC',id:ckBTC_LEDGER_CANISTER_ID,decimals:8},{symbol:'ckETH',id:ckETH_LEDGER_CANISTER_ID,decimals:18}];
+	const rateIdl = () => IDL.Service({getExchangeRates: IDL.Func([], [IDL.Vec(IDL.Tuple(IDL.Text, IDL.Nat64))], ['query']), setIcrcLedgerGovernanceRate: IDL.Func([IDL.Principal, IDL.Nat64], [IDL.Variant({ok:IDL.Null,err:IDL.Text})], []), getMainFundDonationTotalsByCurrency: IDL.Func([], [IDL.Vec(IDL.Tuple(IDL.Text, IDL.Nat))], ['query'])});
+	const balanceIdl = () => IDL.Service({icrc1_balance_of: IDL.Func([IDL.Record({owner:IDL.Principal,subaccount:IDL.Opt(IDL.Vec(IDL.Nat8))})],[IDL.Nat],['query'])});
+	let agent;
+	let rates = [];
+	let balances = {};
+	let totals = [];
+	let rateError = '';
+	let rateSuccess = '';
+	let rateBusy = false;
+	let rateToken = 'ckUSDC';
+	let rateInput = '';
+	let rateModal = false;
+	let loadVersion = 0;
+	function exact(n,d) { const s = String(n).padStart(d+1,'0'); return d ? s.slice(0,-d)+'.'+s.slice(-d) : s; }
+	async function loadCurrencies() {
+		if (!agent) return;
+		const version = ++loadVersion;
+		const currentAgent = agent;
+		const api = Actor.createActor(rateIdl,{agent:currentAgent,canisterId:DEFUND_CANISTER_ID});
+		const results = await Promise.allSettled([api.getExchangeRates(),api.getMainFundDonationTotalsByCurrency(),...tokens.map(t=>Actor.createActor(balanceIdl,{agent:currentAgent,canisterId:t.id}).icrc1_balance_of({owner:Principal.fromText(DEFUND_CANISTER_ID),subaccount:[]}))]);
+		if(version !== loadVersion) return;
+		rates = results[0].status === 'fulfilled' ? results[0].value : [];
+		totals = results[1].status === 'fulfilled' ? results[1].value : [];
+		balances = Object.fromEntries(tokens.map((t,i)=>[t.symbol,results[i+2].status === 'fulfilled' ? results[i+2].value : null]));
+		rateError = results[0].status === 'rejected' ? 'Governance rates unavailable' : '';
+	}
+	async function saveRate() {
+		if(!isAuthed || rateBusy || !agent) return;
+		rateBusy = true; rateError = ''; rateSuccess = '';
+		try {
+			const m = /^(\d+)(?:\.(\d{1,8}))?$/.exec(rateInput.trim());
+			if(!m) throw new Error('Enter a positive rate with at most 8 decimals');
+			const rate = BigInt(m[1])*100000000n+BigInt((m[2]||'').padEnd(8,'0'));
+			if(rate<=0n || rate>18446744073709551615n) throw new Error('Rate outside supported range');
+			const token = tokens.find(t=>t.symbol===rateToken);
+			const api = Actor.createActor(rateIdl,{agent,canisterId:DEFUND_CANISTER_ID});
+			const result = await api.setIcrcLedgerGovernanceRate(Principal.fromText(token.id),rate);
+			if('err' in result) throw new Error(result.err);
+			rateModal=false; rateSuccess='Governance rate saved'; await loadCurrencies();
+		} catch(e) { rateError=e.message; } finally {rateBusy=false;}
+	}
+
 	import { globalStore } from '$lib/store';
 	import * as governanceAPI from '$lib/api/governance';
 
@@ -51,6 +97,8 @@
 			principal = store.principal?.toText?.() || '';
 			governanceActor = store.governance;
 			backendActor = store.backend;
+			agent = store.agent;
+			void loadCurrencies();
 
 			if (governanceActor) {
 				await loadDashboard();
@@ -323,6 +371,39 @@
 		</div>
 	</section>
 
+	<section class="container mx-auto px-4 pb-8">
+		<div class="rounded-3xl border border-slate-200 bg-white p-6 text-slate-900">
+			<div class="flex flex-wrap items-center justify-between gap-3">
+				<h2 class="text-xl font-semibold">Main Fund · ICRC assets</h2>
+				<button class="text-sky-700 underline" on:click={loadCurrencies}>Refresh</button>
+			</div>
+			<p class="text-sm text-slate-600 mt-2">Ledger balances are gross balances, not spendable balances. Governance rates are policy settings, not market prices.</p>
+			{#if rateError}<p class="text-rose-700">{rateError}</p>{/if}
+			{#if rateSuccess}<p class="text-emerald-700">{rateSuccess}</p>{/if}
+			<div class="grid gap-3 mt-4 md:grid-cols-3">
+				{#each tokens as token}
+					<div class="rounded-xl bg-slate-50 p-4">
+						<h3 class="font-semibold">{token.symbol}</h3>
+						<p class="text-xl mt-2">{balances[token.symbol] == null ? 'Unavailable' : exact(balances[token.symbol],token.decimals)}</p>
+						<p class="text-sm">Governance units / token: {rates.find(([id])=>id===token.id) ? exact(rates.find(([id])=>id===token.id)[1],8) : 'Not configured'}</p>
+						<button disabled={!isAuthed || rateBusy} class="text-sky-700 underline mt-2 disabled:opacity-50" on:click={()=>{rateToken=token.symbol;rateInput=rates.find(([id])=>id===token.id) ? exact(rates.find(([id])=>id===token.id)[1],8):'';rateModal=true;}}>Configure rate</button>
+					</div>
+				{/each}
+			</div>
+			{#if totals.length}<p class="mt-4 font-semibold">Confirmed donation totals</p>{#each totals as [symbol,amount]}<p class="text-sm">{symbol}: {symbol==='ICP' ? exact(amount,8) : tokens.find(t=>t.symbol===symbol) ? exact(amount,tokens.find(t=>t.symbol===symbol).decimals) : String(amount)+' base units'}</p>{/each}{/if}
+		</div>
+	</section>
+	{#if rateModal}
+		<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+			<section role="dialog" aria-modal="true" aria-label="Configure governance rate" class="w-full max-w-md rounded-xl bg-white p-6 text-slate-900">
+				<h2 class="font-semibold text-lg">Configure {rateToken} governance rate</h2>
+				<p class="text-sm mt-2">Governance units credited per whole token. Only authorized council or controller accounts can save.</p>
+				<input aria-label="Governance units per token" bind:value={rateInput} inputmode="decimal" class="border rounded p-2 w-full mt-4" />
+				{#if rateError}<p class="text-rose-700 text-sm">{rateError}</p>{/if}
+				<div class="flex justify-end gap-3 mt-4"><button disabled={rateBusy} on:click={()=>rateModal=false}>Cancel</button><button disabled={rateBusy} on:click={saveRate} class="bg-blue-600 text-white rounded px-4 py-2">Save rate</button></div>
+			</section>
+		</div>
+	{/if}
 	<section class="container mx-auto px-4 py-16">
 		<div class="mb-8 flex items-end justify-between gap-4">
 			<div>
