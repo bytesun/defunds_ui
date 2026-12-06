@@ -119,6 +119,10 @@
             claimCurrency = currency; claimBlock = String(block); claimAmount = formatAmount(amount, getDecimalsByCurrency(currency));
             const credited = currency === "ICP" ? await currentBackend.donate(amount, {ICP: null}, block) : await api.donateIcrc(getCurrencyObjectByName(currency), block, amount);
             if (!("ok" in credited)) throw new Error("Transfer succeeded; claim required: " + credited.err);
+            if (currency === "ICP") {
+                const confirmed = await currentBackend.confirmDonation(block);
+                if (!("ok" in confirmed)) throw new Error(confirmed.err);
+            }
             clearPending(key);
             showNotification("Donation recorded", "success");
             await loadDonations();
@@ -130,14 +134,22 @@
         busy = true;
         const key = recoveryKey;
         const saved = pendingTransfer;
+        const currency = claimCurrency;
+        const currentBackend = backend;
+        const api = icrcBackend();
         try {
             if (!/^\d+$/.test(claimBlock.trim())) throw new Error("Invalid block index");
             const block = BigInt(claimBlock.trim());
             if (claimCurrency === "ICP" && block > max) throw new Error("Block index too large");
-            const amount = parseAmount(claimAmount, claimCurrency);
-            const result = claimCurrency === "ICP" ? await backend.donate(amount, {ICP: null}, block) : await icrcBackend().donateIcrc(getCurrencyObjectByName(claimCurrency), block, amount);
+            const amount = parseAmount(claimAmount, currency);
+            if (saved && (saved.currency !== currency || saved.amount !== String(amount) || (saved.block != null && saved.block !== String(block)))) throw new Error("Claim must match the saved transfer");
+            const result = currency === "ICP" ? await currentBackend.donate(amount, {ICP: null}, block) : await api.donateIcrc(getCurrencyObjectByName(currency), block, amount);
             if (!("ok" in result)) throw new Error(result.err);
-            if (saved && saved.currency === claimCurrency && saved.amount === String(amount) && saved.block === String(block)) clearPending(key);
+            if (currency === "ICP") {
+                const confirmed = await currentBackend.confirmDonation(block);
+                if (!("ok" in confirmed)) throw new Error(confirmed.err);
+            }
+            if (saved && saved.currency === currency && saved.amount === String(amount) && (saved.block == null || saved.block === String(block))) clearPending(key);
             await loadDonations();
             showNotification("Donation recorded", "success");
         } catch(e) { showNotification(e.message, "error"); }
@@ -212,11 +224,11 @@
     </div>
     <div class="bg-white rounded-lg p-4 mb-6">
         <h3 class="font-semibold">Claim existing transfer</h3>
-        {#if recovery}<p class="text-amber-700">Transfer sent. Save this receipt; do not transfer again: {recovery}</p>{/if}
+        {#if recovery}<p class="text-amber-700">Unresolved donation. Verify or claim the existing transfer; do not transfer again: {recovery}</p>{/if}
         <div class="flex flex-wrap gap-2 mt-3">
-            <select bind:value={claimCurrency} class="border rounded p-2">{#each Object.keys(ledgers) as currency}<option value={currency}>{currency}</option>{/each}</select>
-            <input bind:value={claimBlock} placeholder="Block index" class="border rounded p-2" />
-            <input bind:value={claimAmount} placeholder="Amount" class="border rounded p-2" />
+            <select bind:value={claimCurrency} disabled={busy || !!pendingTransfer} class="border rounded p-2">{#each Object.keys(ledgers) as currency}<option value={currency}>{currency}</option>{/each}</select>
+            <input bind:value={claimBlock} disabled={busy || pendingTransfer?.block != null} placeholder="Block index" class="border rounded p-2" />
+            <input bind:value={claimAmount} disabled={busy || !!pendingTransfer} placeholder="Amount" class="border rounded p-2" />
             <button disabled={busy || !isAuthed} on:click={retryClaim} class="bg-blue-600 text-white rounded p-2">Claim transfer</button>
         </div>
         {#if receiptError}<p class="text-amber-700">{receiptError}</p>{/if}
