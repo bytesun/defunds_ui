@@ -14,7 +14,7 @@
     const ledgerIdl = () => IDL.Service({icrc1_fee: IDL.Func([], [IDL.Nat], ["query"]), icrc1_transfer: IDL.Func([IDL.Record({from_subaccount: IDL.Opt(IDL.Vec(IDL.Nat8)), to: IDL.Record({owner: IDL.Principal, subaccount: IDL.Opt(IDL.Vec(IDL.Nat8))}), amount: IDL.Nat, fee: IDL.Opt(IDL.Nat), memo: IDL.Opt(IDL.Vec(IDL.Nat8)), created_at_time: IDL.Opt(IDL.Nat64)})], [IDL.Variant({Ok: IDL.Nat, Err: IDL.Variant({BadFee: IDL.Record({expected_fee: IDL.Nat}), BadBurn: IDL.Record({min_burn_amount: IDL.Nat}), InsufficientFunds: IDL.Record({balance: IDL.Nat}), TooOld: IDL.Null, CreatedInFuture: IDL.Record({ledger_time: IDL.Nat64}), TemporarilyUnavailable: IDL.Null, Duplicate: IDL.Record({duplicate_of: IDL.Nat}), GenericError: IDL.Record({error_code: IDL.Nat, message: IDL.Text})})})], [])});
     function parseAmount(value, currency) {
         const d = getDecimalsByCurrency(currency);
-        const m = /^(\\d+)(?:\\.(\\d+))?$/.exec(String(value).trim());
+        const m = /^(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
         if (!m || (m[2] || "").length > d) throw new Error("Invalid amount or precision");
         const n = BigInt(m[1]) * 10n ** BigInt(d) + BigInt((m[2] || "").padEnd(d, "0"));
         if (n <= 0n || n > max) throw new Error("Amount outside supported range");
@@ -63,7 +63,7 @@
 
     function icrcBackend() { return Actor.createActor(donationIdl, {agent, canisterId: DEFUND_CANISTER_ID}); }
     async function handleDonate() {
-        if (!isAuthed || !agent || busy) return;
+        if (!isAuthed || !agent || busy || recovery) return;
         busy = true;
         showProgress();
         const currency = donationCurrency;
@@ -91,10 +91,10 @@
         finally { busy = false; hideProgress(); }
     }
     async function retryClaim() {
-        if (!isAuthed || busy) return;
+        if (!isAuthed || busy || claimingBlock !== null) return;
         busy = true;
         try {
-            if (!/^\\d+$/.test(claimBlock.trim())) throw new Error("Invalid block index");
+            if (!/^\d+$/.test(claimBlock.trim())) throw new Error("Invalid block index");
             const block = BigInt(claimBlock.trim());
             if (block > max) throw new Error("Block index too large");
             const amount = parseAmount(claimAmount, claimCurrency);
@@ -107,7 +107,7 @@
         finally { busy = false; }
     }
     async function handleConfirm(blockIndex) {
-        if (backend && claimingBlock === null) {
+        if (backend && !busy && claimingBlock === null) {
             claimingBlock = blockIndex;
             showProgress();
             try {
@@ -166,7 +166,7 @@
 
             </select>
             <button
-                on:click={handleDonate} disabled={busy || !isAuthed || !!recovery}
+                on:click={handleDonate} disabled={busy || claimingBlock !== null || !isAuthed || !!recovery}
                 class="w-full sm:w-auto bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 text-sm sm:text-base transition-colors"
             >
                 Donate
@@ -189,7 +189,7 @@
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h3 class="text-lg font-semibold">Recent Donations</h3>
             {#if latestPending}
-                <button type="button" disabled={claimingBlock !== null}
+                <button type="button" disabled={busy || claimingBlock !== null}
                     on:click={() => handleConfirm(latestPending.blockIndex)}
                     class="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white disabled:opacity-50">
                     {claimingBlock === latestPending.blockIndex ? "Claiming…" : "Claim latest donation"}
