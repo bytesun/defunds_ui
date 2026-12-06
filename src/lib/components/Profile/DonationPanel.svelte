@@ -1,4 +1,5 @@
 <script>
+    import { parseTokenAmount, formatTokenAmount } from '$lib/utils/currency.utils';
     import { onMount } from "svelte";
     import { globalStore } from "$lib/store";
     import { Principal } from "@dfinity/principal";
@@ -12,15 +13,8 @@
     const receiptIdl = IDL.Record({donor: IDL.Principal, ledger: IDL.Principal, blockIndex: IDL.Nat, amount: IDL.Nat64, decimals: IDL.Nat8, rate: IDL.Nat64, score: IDL.Nat64, timestamp: IDL.Int});
     const donationIdl = () => IDL.Service({getExchangeRates: IDL.Func([], [IDL.Vec(IDL.Tuple(IDL.Text, IDL.Nat64))], ["query"]), donateIcrc: IDL.Func([currencyIdl, IDL.Nat, IDL.Nat64], [resultIdl], []), getMyIcrcDonationReceipts: IDL.Func([], [IDL.Vec(receiptIdl)], ["query"])});
     const ledgerIdl = () => IDL.Service({icrc1_fee: IDL.Func([], [IDL.Nat], ["query"]), icrc1_transfer: IDL.Func([IDL.Record({from_subaccount: IDL.Opt(IDL.Vec(IDL.Nat8)), to: IDL.Record({owner: IDL.Principal, subaccount: IDL.Opt(IDL.Vec(IDL.Nat8))}), amount: IDL.Nat, fee: IDL.Opt(IDL.Nat), memo: IDL.Opt(IDL.Vec(IDL.Nat8)), created_at_time: IDL.Opt(IDL.Nat64)})], [IDL.Variant({Ok: IDL.Nat, Err: IDL.Variant({BadFee: IDL.Record({expected_fee: IDL.Nat}), BadBurn: IDL.Record({min_burn_amount: IDL.Nat}), InsufficientFunds: IDL.Record({balance: IDL.Nat}), TooOld: IDL.Null, CreatedInFuture: IDL.Record({ledger_time: IDL.Nat64}), TemporarilyUnavailable: IDL.Null, Duplicate: IDL.Record({duplicate_of: IDL.Nat}), GenericError: IDL.Record({error_code: IDL.Nat, message: IDL.Text})})})], [])});
-    function parseAmount(value, currency) {
-        const d = getDecimalsByCurrency(currency);
-        const m = /^(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
-        if (!m || (m[2] || "").length > d) throw new Error("Invalid amount or precision");
-        const n = BigInt(m[1]) * 10n ** BigInt(d) + BigInt((m[2] || "").padEnd(d, "0"));
-        if (n <= 0n || n > max) throw new Error("Amount outside supported range");
-        return n;
-    }
-    function formatAmount(n, d) { const s = String(n).padStart(d + 1, "0"); return d ? s.slice(0, -d) + "." + s.slice(-d) : s; }
+    function parseAmount(value, currency) { return parseTokenAmount(value, getDecimalsByCurrency(currency)); }
+    const formatAmount = formatTokenAmount;
     import {
         getCurrencyName,
         getCurrencyObjectByName,
