@@ -1,4 +1,5 @@
 <script>
+    import { formatTokenAmount } from '$lib/utils/currency.utils';
 	import "../../app.css";
 
 	import { onMount } from "svelte";
@@ -10,7 +11,7 @@
 	const treasuryIdl = () => IDL.Service({getMainFundIcrcTreasuryState: IDL.Func([IDL.Variant({ICP:IDL.Null,ckUSDC:IDL.Null,ckBTC:IDL.Null,ckETH:IDL.Null,ICRC:IDL.Text})],[IDL.Variant({ok:IDL.Record({balance:IDL.Nat,reserved:IDL.Nat,available:IDL.Nat,fee:IDL.Nat}),err:IDL.Text})],[])});
 	let tokenStates = {};
 	let generation = 0;
-	function exact(n,d) { const s=String(n).padStart(d+1,"0"); return (s.slice(0,-d)+"."+s.slice(-d)).replace(/0+$/,"").replace(/\.$/,""); }
+	const exact = formatTokenAmount;
 	async function loadTokens(agent) {
 		const version=++generation;
 		tokenStates={};
