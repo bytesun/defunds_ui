@@ -1,4 +1,5 @@
 <script>
+    import { parseTokenAmount, formatTokenAmount } from '$lib/utils/currency.utils';
     import { onMount } from "svelte";
     import { Principal } from "@dfinity/principal";
     import { globalStore } from "$lib/store";
@@ -25,7 +26,7 @@
             if(v===version && "ok" in result) selectedTreasury=result.ok;
         } catch (_) {}
     }
-    function exact(n,d) { const s=String(n).padStart(d+1,"0"); return s.slice(0,-d)+"."+s.slice(-d); }
+    const exact = formatTokenAmount;
     $: if(showApplicationModal && agent && backend) void loadSelected(formData.currency,agent,backend);
     let isAuthed = false;
     let principal;
@@ -51,12 +52,7 @@
     $: requestedUnits = parseAmount(formData.amount, getDecimalsByCurrency(formData.currency));
     $: exceedsThreshold = selectedTreasury && riskThreshold !== null && requestedUnits !== null && requestedUnits * 100n > BigInt(selectedTreasury.available) * riskThreshold;
 
-    function parseAmount(value, decimals) {
-        const match = /^(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
-        if (!match || !Number.isInteger(decimals) || decimals < 0 || decimals > 255 || (match[2] || '').length > decimals) return null;
-        const units = BigInt(match[1] + (match[2] || '').padEnd(decimals, '0'));
-        return units > 0n && units <= 18446744073709551615n ? units : null;
-    }
+    function parseAmount(value, decimals) { try { return parseTokenAmount(value, decimals); } catch (_) { return null; } }
 
     function variantKey(value) {
         if (!value || typeof value !== "object") return "";
