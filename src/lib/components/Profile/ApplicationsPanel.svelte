@@ -1,4 +1,5 @@
 <script>
+    import { parseTokenAmount, formatTokenAmount } from '$lib/utils/currency.utils';
     import { onMount } from "svelte";
     import { Principal } from "@dfinity/principal";
     import { globalStore } from "$lib/store";
@@ -10,6 +11,23 @@
     import { showProgress, hideProgress } from "$lib/stores/progress";
     import { showNotification } from "$lib/stores/notification";
 
+    import { Actor } from "@dfinity/agent";
+    import { IDL } from "@dfinity/candid";
+    import { DEFUND_CANISTER_ID } from "$lib/constants";
+    const treasuryIdl = () => IDL.Service({getMainFundIcrcTreasuryState: IDL.Func([IDL.Variant({ICP:IDL.Null,ckUSDC:IDL.Null,ckBTC:IDL.Null,ckETH:IDL.Null,ICRC:IDL.Text})],[IDL.Variant({ok:IDL.Record({balance:IDL.Nat,reserved:IDL.Nat,available:IDL.Nat,fee:IDL.Nat}),err:IDL.Text})],[])});
+    let agent;
+    let selectedTreasury = null;
+    let version = 0;
+    async function loadSelected(currency, currentAgent, currentBackend) {
+        const v = ++version;
+        selectedTreasury = null;
+        try {
+            const result = currency === "ICP" ? {ok:{...await currentBackend.getMainFundIcpTreasuryState(),fee:10000n}} : await Actor.createActor(treasuryIdl,{agent:currentAgent,canisterId:DEFUND_CANISTER_ID}).getMainFundIcrcTreasuryState({[currency]:null});
+            if(v===version && "ok" in result) selectedTreasury=result.ok;
+        } catch (_) {}
+    }
+    const exact = formatTokenAmount;
+    $: if(showApplicationModal && agent && backend) void loadSelected(formData.currency,agent,backend);
     let isAuthed = false;
     let principal;
     let backend;
@@ -19,6 +37,7 @@
             isAuthed = store.isAuthed;
             principal = store.principal;
             backend = store.backend;
+            agent = store.agent;
         });
         loadApplications();
         return () => {
@@ -27,18 +46,15 @@
     });
 
     let showApplicationModal = false;
+    let submitting = false;
+    let claiming = false;
     let applications = [];
     let treasuryState = null;
     let riskThreshold = null;
     $: requestedUnits = parseAmount(formData.amount, getDecimalsByCurrency(formData.currency));
-    $: exceedsThreshold = treasuryState && riskThreshold !== null && requestedUnits !== null && formData.currency === 'ICP' && requestedUnits * 100n > BigInt(treasuryState.available) * riskThreshold;
+    $: exceedsThreshold = selectedTreasury && riskThreshold !== null && requestedUnits !== null && requestedUnits * 100n > BigInt(selectedTreasury.available) * riskThreshold;
 
-    function parseAmount(value, decimals) {
-        const match = /^(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
-        if (!match || !Number.isInteger(decimals) || decimals < 0 || decimals > 255 || (match[2] || '').length > decimals) return null;
-        const units = BigInt(match[1] + (match[2] || '').padEnd(decimals, '0'));
-        return units > 0n && units <= 18446744073709551615n ? units : null;
-    }
+    function parseAmount(value, decimals) { try { return parseTokenAmount(value, decimals); } catch (_) { return null; } }
 
     function variantKey(value) {
         if (!value || typeof value !== "object") return "";
@@ -73,7 +89,6 @@
             application.grantStatus === "approved" &&
             (status === "committed" ||
                 status === "awaitingFunding" ||
-                status === "paying" ||
                 status === "approved")
         );
     }
@@ -130,26 +145,38 @@
     }
 
     async function handleSubmit() {
+        if (submitting || !isAuthed || !backend) return;
         const amount = parseAmount(formData.amount, getDecimalsByCurrency(formData.currency));
         if (amount === null) {
             showNotification('Enter a positive amount with valid currency precision.', 'error');
             return;
         }
 
+        let recipient = formData.recipient.trim();
+        try {
+            if (formData.currency === "ICP") {
+                if (!/^[0-9a-fA-F]{64}$/.test(recipient)) throw new Error("Enter a 64-character ICP account identifier");
+                recipient = recipient.toLowerCase();
+            } else {
+                const p = Principal.fromText(recipient);
+                if (p.isAnonymous() || p.toText() === DEFUND_CANISTER_ID) throw new Error("Anonymous recipient is not supported");
+                recipient = p.toText();
+            }
+        } catch (e) { showNotification(e.message, "error"); return; }
         let grant = {
             title: formData.title,
             description: formData.description,
-            recipient: formData.recipient,
+            recipient,
             amount: amount,
             currency: getCurrencyObjectByName(formData.currency),
             category: formData.category,
             proofs: formData.proofs,
         };
-        console.log(grant);
+        submitting = true;
         showProgress();
         try {
             let result = await backend.applyGrant(grant);
-            if (result.ok) {
+            if ("ok" in result) {
                 showNotification(
                     "Application submitted successfully",
                     "success",
@@ -163,6 +190,7 @@
         } catch (error) {
             showNotification(error.message, "error");
         } finally {
+            submitting = false;
             hideProgress();
         }
     }
@@ -171,7 +199,7 @@
         try {
             showProgress();
             const result = await backend.cancelGrant(grantId);
-            if (result.ok) {
+            if ("ok" in result) {
                 let rapplications = await backend.getMyGrants();
                 applications = rapplications.map(parseApplication);
                 console.log(applications);
@@ -182,11 +210,12 @@
     }
 
     async function claimGrant(grantId) {
-        if (backend) {
+        if (backend && isAuthed && !claiming) {
+            claiming = true;
             showProgress();
             try {
                 const result = await backend.claimGrant(grantId);
-                if (result.ok) {
+                if ("ok" in result) {
                     showNotification("Grant claimed successfully!", "success");
                     loadApplications();
                 } else {
@@ -198,6 +227,7 @@
                     "error",
                 );
             } finally {
+                claiming = false;
                 hideProgress();
             }
         }
@@ -220,19 +250,19 @@
             <div class="rounded-xl border border-slate-200 bg-white p-4">
                 <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Treasury balance</div>
                 <div class="mt-1 text-lg font-semibold text-slate-900">
-                    {(Number(treasuryState.balance) / 100_000_000).toFixed(4)} ICP
+                    {exact(treasuryState.balance,8)} ICP
                 </div>
             </div>
             <div class="rounded-xl border border-slate-200 bg-white p-4">
                 <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Reserved</div>
                 <div class="mt-1 text-lg font-semibold text-slate-900">
-                    {(Number(treasuryState.reserved) / 100_000_000).toFixed(4)} ICP
+                    {exact(treasuryState.reserved,8)} ICP
                 </div>
             </div>
             <div class="rounded-xl border border-slate-200 bg-white p-4">
                 <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">Available</div>
                 <div class="mt-1 text-lg font-semibold text-slate-900">
-                    {(Number(treasuryState.available) / 100_000_000).toFixed(4)} ICP
+                    {exact(treasuryState.available,8)} ICP
                 </div>
             </div>
         </div>
@@ -282,7 +312,7 @@
                         </p>
                     {:else if treasuryStatus(application) === "paying"}
                         <p class="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800">
-                            Payment has been submitted. Retrying is safe while the ledger deduplication window is active.
+                            Payment has been submitted. Check its status before attempting another transfer.
                         </p>
                     {:else if treasuryStatus(application) === "reconciliationRequired"}
                         <p class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-800">
@@ -356,7 +386,7 @@
                             ></textarea>
                         </div>
                         <div class="form-group">
-                            <label for="recipient">Recipient Account</label>
+                            <label for="recipient">{formData.currency === "ICP" ? "ICP Account Identifier" : "Recipient Principal (ICP network)"}</label>
                             <input
                                 type="text"
                                 id="recipient"
@@ -379,15 +409,15 @@
                                     bind:value={formData.currency}
                                     required
                                 >
-                                    <option selected value={"ICP"}>ICP</option>
+                                    {#each ["ICP","ckUSDC","ckBTC","ckETH"] as currency}<option value={currency}>{currency}</option>{/each}
                          
                                 </select>
                             </div>
                         </div>
 
-                        {#if formData.currency === "ICP" && treasuryState}
-                            <p>Available treasury: {(Number(treasuryState.available) / 100_000_000).toFixed(8)} ICP (before this request's fee).</p>
-                            {#if requestedUnits !== null && requestedUnits > BigInt(treasuryState.available)}
+                        {#if selectedTreasury}
+                            <p>Available treasury: {exact(selectedTreasury.available,getDecimalsByCurrency(formData.currency))} {formData.currency} (before this request's fee).</p>
+                            {#if requestedUnits !== null && requestedUnits + BigInt(selectedTreasury.fee) > BigInt(selectedTreasury.available)}
                                 <p>Funding is currently insufficient. You may still apply; approval does not guarantee immediate payment.</p>
                             {:else if exceedsThreshold}
                                 <p>This request exceeds the advisory risk threshold ({riskThreshold.toString()}%). Council review is recommended.</p>
@@ -426,7 +456,7 @@
                             on:click={() => (showApplicationModal = false)}
                             >Cancel</button
                         >
-                        <button type="submit" class="submit-btn">Submit</button>
+                        <button type="submit" disabled={submitting || !isAuthed} class="submit-btn">{submitting ? "Submitting…" : "Submit"}</button>
                     </div>
                 </form>
             </div>

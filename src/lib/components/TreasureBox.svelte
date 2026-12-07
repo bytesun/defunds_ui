@@ -1,9 +1,27 @@
 <script>
+    import { formatTokenAmount } from '$lib/utils/currency.utils';
 	import "../../app.css";
 
 	import { onMount } from "svelte";
 
 	import { Principal } from "@dfinity/principal";
+	import { Actor } from "@dfinity/agent";
+	import { IDL } from "@dfinity/candid";
+	const tokens = [{symbol:"ckUSDC",decimals:6},{symbol:"ckBTC",decimals:8},{symbol:"ckETH",decimals:18}];
+	const treasuryIdl = () => IDL.Service({getMainFundIcrcTreasuryState: IDL.Func([IDL.Variant({ICP:IDL.Null,ckUSDC:IDL.Null,ckBTC:IDL.Null,ckETH:IDL.Null,ICRC:IDL.Text})],[IDL.Variant({ok:IDL.Record({balance:IDL.Nat,reserved:IDL.Nat,available:IDL.Nat,fee:IDL.Nat}),err:IDL.Text})],[])});
+	let tokenStates = {};
+	let generation = 0;
+	const exact = formatTokenAmount;
+	async function loadTokens(agent) {
+		const version=++generation;
+		tokenStates={};
+		if(!agent) return;
+		const api=Actor.createActor(treasuryIdl,{agent,canisterId:DEFUND_CANISTER_ID});
+		const rows=await Promise.allSettled(tokens.map(t=>api.getMainFundIcrcTreasuryState({[t.symbol]:null})));
+		if(version!==generation) return;
+		tokenStates=Object.fromEntries(tokens.map((t,i)=>[t.symbol,rows[i].status==="fulfilled"?rows[i].value:{err:"Unavailable"}]));
+	}
+
 
 	import {
 		DEFUND_CANISTER_ID,
@@ -25,11 +43,12 @@
 	let showApplicationForm = false;
 	let totalVotingPower = 0;
 
-	globalStore.subscribe((value) => {
+	onMount(() => globalStore.subscribe((value) => {
 		icpledger = value.icpledger;
 		isAuthed = value.isAuthed;
 		backend = value.backend;
-	});
+		void loadTokens(value.agent);
+	}));
 
 	let totalDonations = 0;
 	onMount(async () => {
@@ -83,6 +102,19 @@
 			</div>
 		</div>
 		
+		<div class="mt-6 grid gap-3 sm:grid-cols-3">
+			{#each tokens as token}
+				<div class="rounded-xl border border-slate-700 bg-slate-950 p-4 text-left">
+					<p class="text-sm text-slate-400">{token.symbol}</p>
+					{#if tokenStates[token.symbol]?.ok}
+						<p class="text-xl text-slate-100">{exact(tokenStates[token.symbol].ok.balance,token.decimals)}</p>
+						<p class="text-xs text-amber-300">Reserved: {exact(tokenStates[token.symbol].ok.reserved,token.decimals)}</p>
+						<p class="text-xs text-emerald-300">Available: {exact(tokenStates[token.symbol].ok.available,token.decimals)}</p>
+					{:else}<p class="text-sm text-slate-400">Balance unavailable</p>{/if}
+				</div>
+			{/each}
+		</div>
+		<a href="/dao" class="mt-4 inline-block text-sm text-sky-300">Treasury details</a>
 	</header>
 </div>
 

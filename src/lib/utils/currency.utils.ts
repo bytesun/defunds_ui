@@ -37,3 +37,18 @@ export const getCurrencyObjectByName = (currency: string) => {
 
     return { ICRC: currency };
 };
+
+export const MAX_NAT64 = 18446744073709551615n;
+export function parseTokenAmount(value: string | number, decimals: number): bigint {
+    const match = /^(\d+)(?:\.(\d+))?$/.exec(String(value).trim());
+    if (!match || !Number.isInteger(decimals) || decimals < 0 || decimals > 255 || (match[2] || '').length > decimals) throw new Error('Invalid amount or precision');
+    const units = BigInt(match[1] + (match[2] || '').padEnd(decimals, '0'));
+    if (units <= 0n || units > MAX_NAT64) throw new Error('Amount outside supported range');
+    return units;
+}
+export function formatTokenAmount(value: bigint | string, decimals: number): string {
+    if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error('Invalid decimals');
+    const n = BigInt(value);
+    const digits = (n < 0n ? -n : n).toString().padStart(decimals + 1, '0');
+    return (n < 0n ? '-' : '') + (decimals ? digits.slice(0, -decimals) + '.' + digits.slice(-decimals) : digits);
+}
