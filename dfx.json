@@ -1,0 +1,14 @@
+{
+  "canisters": {
+    "frontend": {
+      "type": "assets",
+      "source": [
+        "dist"
+      ],
+      "build": [
+        "npm run build"
+      ]
+    }
+  },
+  "version": 1
+}
