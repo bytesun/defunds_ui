@@ -1,13 +1,12 @@
 <script>
 	import ListItem from '$lib/components/Application/ListItem.svelte';
-	import { globalStore } from '$lib/store';
+	import { publicBackend } from '$lib/store';
 	import { onMount } from 'svelte';
 
 	import { parseApplication } from '$lib/utils/grant.utils';
 
 	let applications = [];
 	let page = 0;
-	let backend = null;
 	let selectedStatus = 'all';
 	let loading = true;
 	let error = '';
@@ -25,12 +24,12 @@
 		{ value: 'all', label: 'All' }
 	];
 	
-    async function loadApplications(actor) {
+    async function loadApplications() {
         const id = ++requestId;
         loading = true;
         error = '';
         try {
-            const grants = await actor.getGrants([], BigInt(page));
+            const grants = await publicBackend.getGrants([], BigInt(page));
             if (id === requestId) applications = grants.map(parseApplication);
         } catch (cause) {
             if (id === requestId) error = cause?.message || 'Failed to load applications.';
@@ -40,14 +39,8 @@
     }
 
     onMount(() => {
-        const unsubscribe = globalStore.subscribe((store) => {
-            if (store.backend === backend) return;
-            backend = store.backend;
-            applications = [];
-            if (backend) loadApplications(backend);
-            else { ++requestId; loading = true; error = ''; }
-        });
-        return () => { ++requestId; unsubscribe(); };
+        void loadApplications();
+        return () => { ++requestId; };
     });
 
 	$: filteredApplications = applications.filter(app => {
@@ -75,7 +68,7 @@
                 <p class="text-sm text-slate-300" role="status">Loading applications...</p>
             {:else if error}
                 <p class="text-sm text-rose-200" role="alert">{error}</p>
-                <button type="button" class="text-sky-300" on:click={() => loadApplications(backend)}>Retry</button>
+                <button type="button" class="text-sky-300" on:click={() => loadApplications()}>Retry</button>
             {:else if filteredApplications.length === 0}
 				<p class="rounded-lg border border-slate-700 bg-slate-900/80 p-4 text-sm text-slate-300">
 					No {selectedStatus === 'all' ? '' : selectedStatus + ' '}applications found.

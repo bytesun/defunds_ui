@@ -4,9 +4,8 @@
 	import Donations from '$lib/components/Donations.svelte';
 	import Applications from '$lib/components/Applications.svelte';
 	import TreasureBox from '$lib/components/TreasureBox.svelte';
-    import { globalStore } from '$lib/store';
+    import { publicBackend } from '$lib/store';
 
-    let backend;
     let concilMembers = [];
     let concilLoading = false;
     let concilError = '';
@@ -22,23 +21,16 @@
     }
 
     onMount(() => {
-        const unsubscribe = globalStore.subscribe((store) => {
-            backend = store.backend;
-            if (backend) {
-                loadConcilMembers();
-            }
-        });
-
-        return unsubscribe;
+        void loadConcilMembers();
     });
 
     async function loadConcilMembers() {
-        if (!backend || concilApiUnavailable) return;
+        if (concilApiUnavailable) return;
 
         concilLoading = true;
         concilError = '';
         try {
-            const members = await backend.getConcilMembers();
+            const members = await publicBackend.getConcilMembers();
             concilMembers = (members || []).map((member) => member.toText());
         } catch (error) {
             if (isMethodNotFoundError(error)) {

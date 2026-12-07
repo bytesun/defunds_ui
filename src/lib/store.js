@@ -7,6 +7,8 @@ import { DEFUND_CANISTER_ID, GOVERNANCE_CANISTER_ID, HOST_MAINNET, ICP_LEDGER_CA
 
 const initialAgent = new HttpAgent({ host: HOST_MAINNET });
 
+export const publicBackend = createActor(DEFUND_CANISTER_ID, { agent: initialAgent });
+
 const initialValue = {
   agent: initialAgent,
   authProvider: null,
@@ -17,9 +19,7 @@ const initialValue = {
   icpledger: ICPLEDGER.createActor(ICP_LEDGER_CANISTER_ID, {
     agent: initialAgent
   }),
-  backend: createActor(DEFUND_CANISTER_ID, {
-    agent: initialAgent
-  }),
+  backend: publicBackend,
   governance: createGovernanceActor(GOVERNANCE_CANISTER_ID, { agent: initialAgent }),
 };
 
