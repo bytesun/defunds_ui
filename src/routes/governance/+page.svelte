@@ -4,6 +4,8 @@
 	import { get } from 'svelte/store';
 	import { globalStore } from '$lib/store';
 	import * as governanceAPI from '$lib/api/governance';
+	import FormDialog from '$lib/components/common/FormDialog.svelte';
+	import { showNotification as notify } from '$lib/stores/notification';
 	import GroupManager from '$lib/components/GroupManager.svelte';
 
 	let isAuthed = false;
@@ -35,6 +37,10 @@
 	let assets = [];
 	let rules = [];
 	let members = [];
+	let requestVersion = 0;
+	$: applicableRules = rules.filter(r => r.assetId.length === 0 || String(r.assetId[0]) === String(proposalForm.assetId));
+	$: if (!applicableRules.some(r => String(r.ruleId) === String(proposalForm.ruleId))) proposalForm.ruleId = applicableRules[0]?.ruleId ?? '';
+	$: readyAssets = assets.filter(a => rules.some(r => r.assetId.length === 0 || String(r.assetId[0]) === String(a.assetId)));
 	$: canManage = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(role => 'admin' in role));
 
 	let showCreateAsset = false;
@@ -76,7 +82,7 @@
 		deepLinkFundId = params.get('fundId') || '';
 		deepLinkOpen = params.get('open') || '';
 
-		globalStore.subscribe(async (value) => {
+		return globalStore.subscribe(async (value) => {
 			isAuthed = value.isAuthed;
 			principal = value.principal?.toText() || '';
 			governanceActor = value.governance;
@@ -91,6 +97,7 @@
 	});
 
 	async function handleGroupSelected(event) {
+		openRequestedSection('');
 		selectedGroup = event.detail.group;
 		selectedGroupId = event.detail.groupId;
 		
@@ -148,35 +155,24 @@
 
 	async function loadGroupData() {
 		if (!governanceActor || !selectedGroupId) return;
-		
+		const version = ++requestVersion;
+		const actor = governanceActor, id = selectedGroupId;
 		loading = true;
 		error = null;
-		members = [];
-		assets = [];
-		rules = [];
+		groupInfo = null;
+		members = []; assets = []; rules = []; proposals = [];
 		try {
-			// Load group info
-			groupInfo = await governanceActor.auditGroupInfo(selectedGroupId);
-			members = await governanceActor.getGroupMembers(selectedGroupId);
-
-			// Load group assets
-			assets = await governanceActor.getGroupAssets(selectedGroupId);
-
-			// Load group rules
-			rules = await governanceActor.getGroupRules(selectedGroupId);
-
-			// Load proposals for this group
-			proposals = await governanceAPI.listGroupProposalsAudit(
-				governanceActor,
-				selectedGroupId,
-				currentPage,
-				pageSize
-			);
+			const [info, nextMembers, nextAssets, nextRules, nextProposals] = await Promise.all([
+				actor.auditGroupInfo(id), actor.getGroupMembers(id), actor.getGroupAssets(id),
+				actor.getGroupRules(id), actor.listGroupProposalsAudit(id, BigInt(currentPage), BigInt(pageSize))
+			]);
+			if (version !== requestVersion || actor !== governanceActor || id !== selectedGroupId) return;
+			groupInfo = info; members = nextMembers; assets = nextAssets; rules = nextRules; proposals = nextProposals;
+			proposalForm.assetId = assets.find(a => rules.some(r => !r.assetId.length || String(r.assetId[0]) === String(a.assetId)))?.assetId ?? '';
 		} catch (e) {
-			error = e.message;
-			console.error('Error loading group data:', e);
+			if (version === requestVersion) error = e.message;
 		} finally {
-			loading = false;
+			if (version === requestVersion) loading = false;
 		}
 	}
 
@@ -235,15 +231,15 @@
 			);
 
 			if ('ok' in result) {
-				alert(`Asset created with ID: ${result.ok}`);
+				notify(`Asset created with ID: ${result.ok}`);
 				showCreateAsset = false;
 				resetAssetForm();
 				await loadGroupData();
 			} else {
-				alert(`Error: ${result.err}`);
+				notify(`Error: ${result.err}`);
 			}
 		} catch (e) {
-			alert(`Error creating asset: ${e.message}`);
+			notify(`Error creating asset: ${e.message}`);
 		} finally {
 			loading = false;
 		}
@@ -257,22 +253,22 @@
 			const result = await governanceAPI.setRule(
 				governanceActor,
 				selectedGroupId,
-				ruleForm.assetId ? Number(ruleForm.assetId) : null,
-				Number(ruleForm.threshold),
-				Number(ruleForm.quorum),
+				ruleForm.assetId ? BigInt(ruleForm.assetId) : null,
+				BigInt(ruleForm.threshold),
+				BigInt(ruleForm.quorum),
 				ruleForm.timelock ? BigInt(ruleForm.timelock) : null
 			);
 
 			if ('ok' in result) {
-				alert(`Rule created with ID: ${result.ok}`);
+				notify(`Rule created with ID: ${result.ok}`);
 				showCreateRule = false;
 				resetRuleForm();
 				await loadGroupData();
 			} else {
-				alert(`Error: ${result.err}`);
+				notify(`Error: ${result.err}`);
 			}
 		} catch (e) {
-			alert(`Error creating rule: ${e.message}`);
+			notify(`Error creating rule: ${e.message}`);
 		} finally {
 			loading = false;
 		}
@@ -286,16 +282,16 @@
 			const result = await governanceAPI.createProposal(
 				governanceActor,
 				selectedGroupId,
-				Number(proposalForm.assetId),
-				Number(proposalForm.amount),
+				BigInt(proposalForm.assetId),
+				BigInt(proposalForm.amount),
 				proposalForm.purpose,
 				proposalForm.payee,
 				proposalForm.evidenceHash || null,
-				Number(proposalForm.ruleId)
+				BigInt(proposalForm.ruleId)
 			);
 
 			if ('ok' in result) {
-				alert(`Proposal created with ID: ${result.ok}`);
+				notify(`Proposal created with ID: ${result.ok}`);
 				showCreateProposal = false;
 				await loadGroupData();
 				// Reset form
@@ -308,10 +304,10 @@
 					ruleId: rules[0]?.ruleId || 1,
 				};
 			} else {
-				alert(`Error: ${result.err}`);
+				notify(`Error: ${result.err}`);
 			}
 		} catch (e) {
-			alert(`Error creating proposal: ${e.message}`);
+			notify(`Error creating proposal: ${e.message}`);
 		} finally {
 			loading = false;
 		}
@@ -334,14 +330,14 @@
 			);
 
 			if ('ok' in result) {
-				alert(`Vote ${approve ? 'approved' : 'rejected'} successfully!`);
+				notify(`Vote ${approve ? 'approved' : 'rejected'} successfully!`);
 				showVoteModal = false;
 				await loadGroupData();
 			} else {
-				alert(`Error: ${result.err}`);
+				notify(`Error: ${result.err}`);
 			}
 		} catch (e) {
-			alert(`Error voting: ${e.message}`);
+			notify(`Error voting: ${e.message}`);
 		} finally {
 			loading = false;
 		}
@@ -486,7 +482,9 @@
 								</div>
 
 								{#if showCreateAsset && canManage}
-									<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateAsset}>
+									<FormDialog label="Create Asset" busy={loading} dismiss={() => showCreateAsset = false}>
+<h3 class="text-xl font-semibold">Create Asset</h3>
+<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateAsset}>
 										<div class="grid gap-4 md:grid-cols-2">
 											<div>
 												<label class="mb-2 block text-sm font-medium text-slate-700" for="assetCategory">Category</label>
@@ -526,7 +524,8 @@
 										<button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700" disabled={loading}>
 											{loading ? 'Creating...' : 'Save Asset'}
 										</button>
-									</form>
+									<button type="button" disabled={loading} on:click={() => showCreateAsset = false}>Cancel</button></form>
+</FormDialog>
 								{/if}
 
 								<div class="mt-4 space-y-3">
@@ -567,7 +566,9 @@
 								</div>
 
 								{#if showCreateRule && canManage}
-									<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateRule}>
+									<FormDialog label="Create Rule" busy={loading} dismiss={() => showCreateRule = false}>
+<h3 class="text-xl font-semibold">Create Rule</h3>
+<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateRule}>
 										<div>
 											<label class="mb-2 block text-sm font-medium text-slate-700" for="ruleAssetId">Asset (optional)</label>
 											<select id="ruleAssetId" bind:value={ruleForm.assetId} class="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900">
@@ -589,12 +590,13 @@
 										</div>
 										<div>
 											<label class="mb-2 block text-sm font-medium text-slate-700" for="ruleTimelock">Timelock (nanoseconds, optional)</label>
-											<input id="ruleTimelock" type="number" min="0" bind:value={ruleForm.timelock} class="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900" placeholder="Leave blank for no timelock" />
+											<input id="ruleTimelock" type="text" inputmode="numeric" pattern="[0-9]*" bind:value={ruleForm.timelock} class="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900" placeholder="Leave blank for no timelock" />
 										</div>
 										<button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700" disabled={loading}>
 											{loading ? 'Creating...' : 'Save Rule'}
 										</button>
-									</form>
+									<button type="button" disabled={loading} on:click={() => showCreateRule = false}>Cancel</button></form>
+</FormDialog>
 								{/if}
 
 								<div class="mt-4 space-y-3">
@@ -634,7 +636,7 @@
 				<button
 					class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
 					on:click={() => (showCreateProposal = !showCreateProposal)}
-					disabled={loading || !!error || assets.length === 0 || rules.length === 0}
+					disabled={loading || !!error || readyAssets.length === 0}
 				>
 					{showCreateProposal ? 'Cancel' : 'Create Proposal'}
 				</button>
@@ -670,7 +672,7 @@
 									class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
 									required
 								>
-									{#each assets as asset}
+									{#each readyAssets as asset}
 										<option value={asset.assetId}>
 											#{asset.assetId} - {asset.description}
 										</option>
@@ -683,7 +685,7 @@
 								</label>
 								<input
 									id="amount"
-									type="number"
+									type="text" inputmode="numeric" pattern="[0-9]+"
 									bind:value={proposalForm.amount}
 									class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
 									required
@@ -711,7 +713,7 @@
 									class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
 									required
 								>
-									{#each rules as rule}
+									{#each applicableRules as rule}
 										<option value={rule.ruleId}>
 											#{rule.ruleId} - Threshold: {rule.threshold}, Quorum: {rule.quorum}
 										</option>
