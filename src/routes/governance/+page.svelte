@@ -141,6 +141,8 @@
 
 	function openRequestedSection(section) {
 		showMembers = false;
+		showVoteModal = false;
+		selectedProposal = null;
 		showCreateAsset = false;
 		showCreateRule = false;
 		showCreateProposal = false;
@@ -228,7 +230,7 @@
 
 	function resetRuleForm() {
 		ruleForm = {
-			assetId: assets[0]?.assetId ? String(assets[0].assetId) : '',
+			assetId: assets[0]?.assetId ?? '',
 			threshold: 1,
 			quorum: 1,
 			timelock: '',
@@ -292,7 +294,7 @@
 			const result = await governanceAPI.setRule(
 				governanceActor,
 				selectedGroupId,
-				ruleForm.assetId ? BigInt(ruleForm.assetId) : null,
+				ruleForm.assetId !== '' ? BigInt(ruleForm.assetId) : null,
 				BigInt(ruleForm.threshold),
 				BigInt(ruleForm.quorum),
 				ruleForm.timelock ? BigInt(ruleForm.timelock) : null
@@ -712,19 +714,19 @@
 				<div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-3 mb-4 text-sm">
 					<p class="font-bold">Setup Required</p>
 					<p>
-						This group needs at least one asset and one rule before proposals can be created.
+						This group needs at least one asset with an applicable governance rule before proposals can be created.
 					</p>
 					{#if canManage}
 						<div class="mt-3 flex gap-3">
 							{#if !assets.length}<button class="underline font-semibold" on:click={() => openRequestedSection('asset')}>Configure Asset</button>{/if}
-							{#if !rules.length}<button class="underline font-semibold" on:click={() => openRequestedSection('rule')}>Configure Rule</button>{/if}
+							{#if !readyAssets.length}<button class="underline font-semibold" on:click={() => openRequestedSection('rule')}>Configure Rule</button>{/if}
 						</div>
 					{:else}<p class="mt-2">A governance administrator must complete setup.</p>{/if}
 				</div>
 			{/if}
 
-			{#if showCreateProposal}
-				<div class="bg-gray-100 p-6 rounded-lg mb-6">
+			{#if showCreateProposal && canPropose && readyAssets.length}
+				<FormDialog label="New Proposal" busy={loading} dismiss={() => showCreateProposal = false}>
 					<h3 class="text-xl font-semibold mb-4">New Proposal</h3>
 					<form on:submit|preventDefault={handleCreateProposal}>
 						<div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
@@ -817,8 +819,9 @@
 						>
 							{loading ? 'Creating...' : 'Submit Proposal'}
 						</button>
+					<button type="button" disabled={loading} on:click={() => showCreateProposal = false}>Cancel</button>
 					</form>
-				</div>
+				</FormDialog>
 			{/if}
 
 			<!-- Proposals List -->
@@ -895,8 +898,8 @@
 </main>
 
 <!-- Vote Modal -->
-{#if showVoteModal && selectedProposal}
-	<div class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
+{#if showVoteModal && selectedProposal && canVote}
+	<FormDialog label="Vote on Proposal" busy={loading} dismiss={() => showVoteModal = false}>
 		<div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
 			<div class="mt-3 text-center">
 				<h3 class="text-lg leading-6 font-medium text-gray-900">Vote on Proposal</h3>
@@ -932,5 +935,5 @@
 				</div>
 			</div>
 		</div>
-	</div>
+	</FormDialog>
 {/if}
