@@ -4,6 +4,7 @@
 	import { get } from 'svelte/store';
 	import { globalStore } from '$lib/store';
 	import * as governanceAPI from '$lib/api/governance';
+	import { Principal } from '@dfinity/principal';
 	import FormDialog from '$lib/components/common/FormDialog.svelte';
 	import { showNotification as notify } from '$lib/stores/notification';
 	import GroupManager from '$lib/components/GroupManager.svelte';
@@ -37,6 +38,13 @@
 	let assets = [];
 	let rules = [];
 	let members = [];
+	let showMembers = false;
+	let memberPrincipal = '';
+	let memberRoles = [];
+	let memberError = '';
+	const roleNames = ['admin', 'proposer', 'voter', 'observer'];
+	$: canPropose = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(r => 'proposer' in r));
+	$: canVote = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(r => 'voter' in r));
 	let requestVersion = 0;
 	$: applicableRules = rules.filter(r => r.assetId.length === 0 || String(r.assetId[0]) === String(proposalForm.assetId));
 	$: if (!applicableRules.some(r => String(r.ruleId) === String(proposalForm.ruleId))) proposalForm.ruleId = applicableRules[0]?.ruleId ?? '';
@@ -132,6 +140,7 @@
 	}
 
 	function openRequestedSection(section) {
+		showMembers = false;
 		showCreateAsset = false;
 		showCreateRule = false;
 		showCreateProposal = false;
@@ -173,6 +182,36 @@
 			if (version === requestVersion) error = e.message;
 		} finally {
 			if (version === requestVersion) loading = false;
+		}
+	}
+
+	function editMember(member) {
+		memberPrincipal = member?.principal.toText() ?? '';
+		memberRoles = member ? member.roles.map(r => Object.keys(r)[0]) : [];
+		memberError = '';
+		showMembers = true;
+	}
+	async function saveMember() {
+		if (!canManage || loading || !memberRoles.length) return;
+		const actor = governanceActor, id = selectedGroupId;
+		memberError = '';
+		try {
+			const target = Principal.fromText(memberPrincipal.trim());
+			if (target.toText() === principal && !memberRoles.includes('admin')) {
+				memberError = 'Keep your admin role to avoid locking yourself out.';
+				return;
+			}
+			loading = true;
+			const result = await actor.addMember(id, target, memberRoles.map(role => ({ [role]: null })));
+			if ('err' in result) throw new Error(result.err);
+			if (id !== selectedGroupId || actor !== governanceActor) return;
+			showMembers = false;
+			await loadGroupData();
+			notify('Member roles saved', 'success');
+		} catch (e) {
+			memberError = e.message;
+		} finally {
+			if (id === selectedGroupId && actor === governanceActor) loading = false;
 		}
 	}
 
@@ -275,7 +314,7 @@
 	}
 
 	async function handleCreateProposal() {
-		if (!governanceActor || !selectedGroupId) return;
+		if (!canPropose || loading || !governanceActor || !selectedGroupId) return;
 
 		loading = true;
 		try {
@@ -319,7 +358,7 @@
 	}
 
 	async function handleVote(approve) {
-		if (!governanceActor || !selectedProposal) return;
+		if (!canVote || loading || !governanceActor || !selectedProposal) return;
 
 		loading = true;
 		try {
@@ -629,14 +668,41 @@
 				{/if}
 			</section>
 
-		<!-- Create Proposal Section -->
+		<section class="bg-white rounded-lg shadow p-6 mb-6">
+	<h2 class="text-xl font-semibold">Governance Members</h2>
+	{#if canManage}
+		<button class="my-3 rounded bg-blue-600 text-white px-4 py-2" disabled={loading} on:click={() => editMember(null)}>Add Member</button>
+	{/if}
+	{#each members as member}
+		<div class="border-b py-3 flex flex-wrap justify-between gap-2">
+			<div class="min-w-0 break-all">{member.principal.toText()}<div class="text-sm text-slate-600">{member.roles.map(r => Object.keys(r)[0]).join(', ')}</div></div>
+			{#if canManage}<button class="text-blue-700 underline" disabled={loading} on:click={() => editMember(member)}>Edit Roles</button>{/if}
+		</div>
+	{/each}
+	{#if !canPropose}<p class="mt-3 text-sm text-slate-600">The proposer role is required to create proposals.</p>{/if}
+</section>
+{#if showMembers && canManage}
+	<FormDialog label="Manage Member Roles" busy={loading} dismiss={() => showMembers = false}>
+		<form class="grid gap-4" on:submit|preventDefault={saveMember}>
+			<h3 class="text-xl font-semibold">Manage Member Roles</h3>
+			<label>Principal<input class="block w-full border rounded p-2" bind:value={memberPrincipal} required /></label>
+			{#each roleNames as role}
+				<label class="flex gap-2 items-center"><input type="checkbox" bind:group={memberRoles} value={role} />{role}</label>
+			{/each}
+			{#if memberError}<p class="text-red-700" role="alert">{memberError}</p>{/if}
+			<button type="submit" class="bg-blue-600 text-white rounded p-2" disabled={loading || !memberRoles.length}>Save Roles</button>
+			<button type="button" disabled={loading} on:click={() => showMembers = false}>Cancel</button>
+		</form>
+	</FormDialog>
+{/if}
+<!-- Create Proposal Section -->
 		<section class="bg-white shadow-lg rounded-lg p-6 mb-8">
 			<div class="flex justify-between items-center mb-4">
 				<h2 class="text-2xl font-semibold text-blue-800">Proposals</h2>
 				<button
 					class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
 					on:click={() => (showCreateProposal = !showCreateProposal)}
-					disabled={loading || !!error || readyAssets.length === 0}
+					disabled={!canPropose || loading || !!error || readyAssets.length === 0}
 				>
 					{showCreateProposal ? 'Cancel' : 'Create Proposal'}
 				</button>
@@ -797,7 +863,7 @@
 								<p>Votes: {proposalAudit.votes.length} | Rule: #{proposalAudit.rule.ruleId}</p>
 								<p>Threshold: {proposalAudit.rule.threshold} | Quorum: {proposalAudit.rule.quorum}</p>
 							</div>
-							{#if 'pending' in proposalAudit.proposal.status}
+							{#if canVote && 'pending' in proposalAudit.proposal.status}
 								<button
 									class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-1 px-4 rounded text-sm"
 									on:click={() => openVoteModal(proposalAudit)}
