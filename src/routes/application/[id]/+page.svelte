@@ -12,6 +12,29 @@
     let application;
     let backend;
     let grantId;
+    let councilMember = false;
+    let controller = false;
+    let roleRequest = 0;
+
+    async function loadRoles(actor, member) {
+        const request = ++roleRequest;
+        councilMember = false;
+        controller = false;
+        if (!actor || !member) return;
+        try {
+            const inCouncil = await actor.isConcilMember(member);
+            if (request !== roleRequest) return;
+            councilMember = inCouncil;
+            if (!inCouncil) {
+                const catalog = await actor.getGlobalAssetCatalog();
+                if (request === roleRequest) controller = catalog.canManage;
+            }
+        } catch (error) {
+            console.warn("Unable to load grant action permissions", error);
+        }
+    }
+
+    $: loadRoles(isAuthed ? backend : null, principal);
     let commentContent = "";
     let comments = [];
     let treasuryCommitment = null;
@@ -64,7 +87,13 @@
                   totalPower) *
               100
             : 0;
-    onMount(async () => {
+    let nowMs = Date.now();
+    $: votingEnd = application?.votingStatus?.endTime;
+    $: votingEnded = votingEnd != null && BigInt(nowMs) * 1_000_000n > votingEnd;
+    $: pendingVote = application?.grantStatus === "voting" && votingEnd != null;
+
+    onMount(() => {
+        const clock = setInterval(() => { nowMs = Date.now(); }, 1000);
         grantId = parseInt($page.params.id);
 
         const unsubscribe = globalStore.subscribe((store) => {
@@ -78,6 +107,7 @@
         }
 
         return () => {
+            clearInterval(clock);
             unsubscribe();
         };
     });
@@ -423,7 +453,7 @@
                     </p>
                 </div>
 
-                {#if isAuthed && application.grantStatus === "submitted"}
+                {#if isAuthed && councilMember && application.grantStatus === "submitted"}
                     <button
                         on:click={() => startReview(application.grantId)}
                         class="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 text-sm font-medium"
@@ -431,7 +461,7 @@
                         Start Review
                     </button>
                 {/if}
-                {#if isAuthed && application.grantStatus === "review"}
+                {#if isAuthed && (councilMember || controller) && application.grantStatus === "review"}
                     {#if application.currency === "ICP"}
                         <div class="my-3 rounded-lg border border-slate-200 p-3 text-sm">
                             <p class="font-semibold">ICP funding check</p>
@@ -454,7 +484,7 @@
                         Start Voting
                     </button>
                 {/if}
-                {#if isAuthed && (application.grantStatus === "submitted" || application.grantStatus === "review")}
+                {#if isAuthed && councilMember && (application.grantStatus === "submitted" || application.grantStatus === "review")}
                     <button
                         on:click={() => rejectGrant(application.grantId)}
                         class="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 text-sm font-medium"
@@ -462,7 +492,7 @@
                         Reject Grant
                     </button>
                 {/if}
-                {#if isAuthed && application.grantStatus === "voting"}
+                {#if isAuthed && pendingVote && votingEnded}
                     <button
                         class="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 text-sm font-medium"
                         on:click={() => finalizeGrant(application.grantId)}
@@ -505,7 +535,7 @@
             <div class="tab-content">
                 {#if activeTab === "voting" && application.votingStatus}
                     <div class="voting-section">
-                        {#if isAuthed && application.grantStatus === "voting" && Number(application.votingStatus.endTime) > Date.now() * 1_000_000}
+                        {#if isAuthed && pendingVote && !votingEnded}
                             {#if application.votingStatus?.votes.some((vote) => vote.voterId.toString() === principal.toString())}
                                 <div
                                     class="text-yellow-700 bg-blue-50 text-blue-700 p-4 rounded-lg mb-4"
@@ -546,7 +576,7 @@
                                     >
                                         Voting Status
                                     </h3>
-                                    {#if Number(application.votingStatus.endTime) < Date.now() * 1_000_000}
+                                    {#if votingEnded}
                                         <div
                                             class="bg-red-50 border-l-4 border-red-400 p-4 rounded-lg mb-4"
                                         >
@@ -582,7 +612,7 @@
                                                         .endTime,
                                                 ) /
                                                     1_000_000 -
-                                                Date.now()}
+                                                nowMs}
                                             {@const daysLeft = Math.floor(
                                                 timeLeft /
                                                     (1000 * 60 * 60 * 24),
