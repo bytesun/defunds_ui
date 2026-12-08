@@ -6,7 +6,7 @@
   let snapshot=null, loading=false, error='', controller, version=0;
   $: account=networkAccount(location);
   $: supported=account&&NETWORKS.some(n=>n.id===account.network);
-  $: identity=JSON.stringify([location.id.toString(),location.revision.toString(),account]);
+  $: identity=JSON.stringify([location.id.toString(),location.revision.toString(),account?.network??null,account?.address??null]);
   let previous;
   $: if(identity!==previous){previous=identity;version++;controller?.abort();snapshot=null;loading=false;error='';}
   onDestroy(()=>{version++;controller?.abort();});
