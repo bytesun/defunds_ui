@@ -34,6 +34,8 @@
 	// Assets and Rules for the selected group
 	let assets = [];
 	let rules = [];
+	let members = [];
+	$: canManage = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(role => 'admin' in role));
 
 	let showCreateAsset = false;
 	let showCreateRule = false;
@@ -149,15 +151,19 @@
 		
 		loading = true;
 		error = null;
+		members = [];
+		assets = [];
+		rules = [];
 		try {
 			// Load group info
-			groupInfo = await governanceAPI.auditGroupInfo(governanceActor, selectedGroupId);
+			groupInfo = await governanceActor.auditGroupInfo(selectedGroupId);
+			members = await governanceActor.getGroupMembers(selectedGroupId);
 
 			// Load group assets
-			assets = await governanceAPI.getGroupAssets(governanceActor, selectedGroupId);
+			assets = await governanceActor.getGroupAssets(selectedGroupId);
 
 			// Load group rules
-			rules = await governanceAPI.getGroupRules(governanceActor, selectedGroupId);
+			rules = await governanceActor.getGroupRules(selectedGroupId);
 
 			// Load proposals for this group
 			proposals = await governanceAPI.listGroupProposalsAudit(
@@ -213,7 +219,7 @@
 	}
 
 	async function handleCreateAsset() {
-		if (!governanceActor || !selectedGroupId || !assetForm.description.trim()) return;
+		if (!canManage || loading || !governanceActor || !selectedGroupId || !assetForm.description.trim()) return;
 
 		loading = true;
 		try {
@@ -244,7 +250,7 @@
 	}
 
 	async function handleCreateRule() {
-		if (!governanceActor || !selectedGroupId) return;
+		if (!canManage || loading || !governanceActor || !selectedGroupId) return;
 
 		loading = true;
 		try {
@@ -431,7 +437,7 @@
 									💰 Native Funds Management
 								</span>
 							{/if}
-							{#if selectedGroup.hasGovernance}
+							{#if selectedGroup.active}
 								<span class="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded font-semibold">
 									⚖️ Governance & External Assets
 								</span>
@@ -459,7 +465,7 @@
 						</div>
 					</div>
 
-					{#if selectedGroup.hasGovernance}
+					{#if selectedGroup.active}
 						<div class="mt-6 grid gap-6 lg:grid-cols-2">
 							<section class="rounded-xl border border-slate-200 bg-slate-50 p-5">
 								<div class="flex items-center justify-between gap-4">
@@ -469,6 +475,7 @@
 									</div>
 									<button
 										class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+										disabled={!canManage || loading}
 										on:click={() => {
 											showCreateAsset = !showCreateAsset;
 											if (showCreateAsset) showCreateRule = false;
@@ -478,7 +485,7 @@
 									</button>
 								</div>
 
-								{#if showCreateAsset}
+								{#if showCreateAsset && canManage}
 									<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateAsset}>
 										<div class="grid gap-4 md:grid-cols-2">
 											<div>
@@ -549,6 +556,7 @@
 									</div>
 									<button
 										class="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700"
+										disabled={!canManage || loading}
 										on:click={() => {
 											showCreateRule = !showCreateRule;
 											if (showCreateRule) showCreateAsset = false;
@@ -558,7 +566,7 @@
 									</button>
 								</div>
 
-								{#if showCreateRule}
+								{#if showCreateRule && canManage}
 									<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateRule}>
 										<div>
 											<label class="mb-2 block text-sm font-medium text-slate-700" for="ruleAssetId">Asset (optional)</label>
@@ -626,18 +634,24 @@
 				<button
 					class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
 					on:click={() => (showCreateProposal = !showCreateProposal)}
-					disabled={assets.length === 0 || rules.length === 0}
+					disabled={loading || !!error || assets.length === 0 || rules.length === 0}
 				>
 					{showCreateProposal ? 'Cancel' : 'Create Proposal'}
 				</button>
 			</div>
 
-			{#if assets.length === 0 || rules.length === 0}
+			{#if !loading && !error && (assets.length === 0 || rules.length === 0)}
 				<div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-3 mb-4 text-sm">
 					<p class="font-bold">Setup Required</p>
 					<p>
 						This group needs at least one asset and one rule before proposals can be created.
 					</p>
+					{#if canManage}
+						<div class="mt-3 flex gap-3">
+							{#if !assets.length}<button class="underline font-semibold" on:click={() => openRequestedSection('asset')}>Configure Asset</button>{/if}
+							{#if !rules.length}<button class="underline font-semibold" on:click={() => openRequestedSection('rule')}>Configure Rule</button>{/if}
+						</div>
+					{:else}<p class="mt-2">A governance administrator must complete setup.</p>{/if}
 				</div>
 			{/if}
 
