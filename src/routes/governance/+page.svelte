@@ -47,7 +47,7 @@
 	$: canVote = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(r => 'voter' in r));
 	let requestVersion = 0;
 	$: applicableRules = rules.filter(r => validRule(r) && (r.assetId.length === 0 || String(r.assetId[0]) === String(proposalForm.assetId)));
-	$: if (!applicableRules.some(r => String(r.ruleId) === String(proposalForm.ruleId))) proposalForm.ruleId = applicableRules[0]?.ruleId ?? '';
+	$: selectedRuleId = applicableRules.some(r => String(r.ruleId) === String(proposalForm.ruleId)) ? proposalForm.ruleId : (applicableRules[0]?.ruleId ?? '');
 	$: readyAssets = assets.filter(a => rules.some(r => validRule(r) && (r.assetId.length === 0 || String(r.assetId[0]) === String(a.assetId))));
 	$: canManage = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(role => 'admin' in role));
 
@@ -320,7 +320,7 @@
 	}
 
 	async function handleCreateProposal() {
-		if (!canPropose || loading || !governanceActor || !selectedGroupId || !applicableRules.some(r => String(r.ruleId) === String(proposalForm.ruleId))) return;
+		if (!canPropose || loading || !governanceActor || !selectedGroupId || !applicableRules.some(r => String(r.ruleId) === String(selectedRuleId))) return;
 
 		loading = true;
 		try {
@@ -332,7 +332,7 @@
 				proposalForm.purpose,
 				proposalForm.payee,
 				proposalForm.evidenceHash || null,
-				BigInt(proposalForm.ruleId)
+				BigInt(selectedRuleId)
 			);
 
 			if ('ok' in result) {
@@ -781,7 +781,8 @@
 								</label>
 								<select
 									id="ruleId"
-									bind:value={proposalForm.ruleId}
+									value={selectedRuleId}
+									on:change={(event) => proposalForm.ruleId = event.currentTarget.value}
 									class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
 									required
 								>
