@@ -46,9 +46,9 @@
 	$: canPropose = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(r => 'proposer' in r));
 	$: canVote = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(r => 'voter' in r));
 	let requestVersion = 0;
-	$: applicableRules = rules.filter(r => r.assetId.length === 0 || String(r.assetId[0]) === String(proposalForm.assetId));
+	$: applicableRules = rules.filter(r => validRule(r) && (r.assetId.length === 0 || String(r.assetId[0]) === String(proposalForm.assetId)));
 	$: if (!applicableRules.some(r => String(r.ruleId) === String(proposalForm.ruleId))) proposalForm.ruleId = applicableRules[0]?.ruleId ?? '';
-	$: readyAssets = assets.filter(a => rules.some(r => r.assetId.length === 0 || String(r.assetId[0]) === String(a.assetId)));
+	$: readyAssets = assets.filter(a => rules.some(r => validRule(r) && (r.assetId.length === 0 || String(r.assetId[0]) === String(a.assetId))));
 	$: canManage = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(role => 'admin' in role));
 
 	let showCreateAsset = false;
@@ -179,7 +179,7 @@
 			]);
 			if (version !== requestVersion || actor !== governanceActor || id !== selectedGroupId) return;
 			groupInfo = info; members = nextMembers; assets = nextAssets; rules = nextRules; proposals = nextProposals;
-			proposalForm.assetId = assets.find(a => rules.some(r => !r.assetId.length || String(r.assetId[0]) === String(a.assetId)))?.assetId ?? '';
+			proposalForm.assetId = assets.find(a => rules.some(r => validRule(r) && (!r.assetId.length || String(r.assetId[0]) === String(a.assetId))))?.assetId ?? '';
 		} catch (e) {
 			if (version === requestVersion) error = e.message;
 		} finally {
@@ -215,6 +215,10 @@
 		} finally {
 			if (id === selectedGroupId && actor === governanceActor) loading = false;
 		}
+	}
+
+	function validRule(rule) {
+		return BigInt(rule.threshold) > 0n && BigInt(rule.quorum) > 0n;
 	}
 
 	function resetAssetForm() {
@@ -316,7 +320,7 @@
 	}
 
 	async function handleCreateProposal() {
-		if (!canPropose || loading || !governanceActor || !selectedGroupId) return;
+		if (!canPropose || loading || !governanceActor || !selectedGroupId || !applicableRules.some(r => String(r.ruleId) === String(proposalForm.ruleId))) return;
 
 		loading = true;
 		try {
@@ -710,7 +714,7 @@
 				</button>
 			</div>
 
-			{#if !loading && !error && (assets.length === 0 || rules.length === 0)}
+			{#if !loading && !error && readyAssets.length === 0}
 				<div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-3 mb-4 text-sm">
 					<p class="font-bold">Setup Required</p>
 					<p>
