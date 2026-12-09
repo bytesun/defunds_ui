@@ -4,6 +4,9 @@
 	import { get } from 'svelte/store';
 	import { globalStore } from '$lib/store';
 	import * as governanceAPI from '$lib/api/governance';
+	import { Principal } from '@dfinity/principal';
+	import FormDialog from '$lib/components/common/FormDialog.svelte';
+	import { showNotification as notify } from '$lib/stores/notification';
 	import GroupManager from '$lib/components/GroupManager.svelte';
 
 	let isAuthed = false;
@@ -34,6 +37,19 @@
 	// Assets and Rules for the selected group
 	let assets = [];
 	let rules = [];
+	let members = [];
+	let showMembers = false;
+	let memberPrincipal = '';
+	let memberRoles = [];
+	let memberError = '';
+	const roleNames = ['admin', 'proposer', 'voter', 'observer'];
+	$: canPropose = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(r => 'proposer' in r));
+	$: canVote = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(r => 'voter' in r));
+	let requestVersion = 0;
+	$: applicableRules = rules.filter(r => validRule(r) && (r.assetId.length === 0 || String(r.assetId[0]) === String(proposalForm.assetId)));
+	$: selectedRuleId = applicableRules.some(r => String(r.ruleId) === String(proposalForm.ruleId)) ? proposalForm.ruleId : (applicableRules[0]?.ruleId ?? '');
+	$: readyAssets = assets.filter(a => rules.some(r => validRule(r) && (r.assetId.length === 0 || String(r.assetId[0]) === String(a.assetId))));
+	$: canManage = members.some(m => m.active && m.principal.toText() === principal && m.roles.some(role => 'admin' in role));
 
 	let showCreateAsset = false;
 	let showCreateRule = false;
@@ -74,7 +90,7 @@
 		deepLinkFundId = params.get('fundId') || '';
 		deepLinkOpen = params.get('open') || '';
 
-		globalStore.subscribe(async (value) => {
+		return globalStore.subscribe(async (value) => {
 			isAuthed = value.isAuthed;
 			principal = value.principal?.toText() || '';
 			governanceActor = value.governance;
@@ -89,6 +105,7 @@
 	});
 
 	async function handleGroupSelected(event) {
+		openRequestedSection('');
 		selectedGroup = event.detail.group;
 		selectedGroupId = event.detail.groupId;
 		
@@ -123,6 +140,9 @@
 	}
 
 	function openRequestedSection(section) {
+		showMembers = false;
+		showVoteModal = false;
+		selectedProposal = null;
 		showCreateAsset = false;
 		showCreateRule = false;
 		showCreateProposal = false;
@@ -146,32 +166,59 @@
 
 	async function loadGroupData() {
 		if (!governanceActor || !selectedGroupId) return;
-		
+		const version = ++requestVersion;
+		const actor = governanceActor, id = selectedGroupId;
 		loading = true;
 		error = null;
+		groupInfo = null;
+		members = []; assets = []; rules = []; proposals = [];
 		try {
-			// Load group info
-			groupInfo = await governanceAPI.auditGroupInfo(governanceActor, selectedGroupId);
-
-			// Load group assets
-			assets = await governanceAPI.getGroupAssets(governanceActor, selectedGroupId);
-
-			// Load group rules
-			rules = await governanceAPI.getGroupRules(governanceActor, selectedGroupId);
-
-			// Load proposals for this group
-			proposals = await governanceAPI.listGroupProposalsAudit(
-				governanceActor,
-				selectedGroupId,
-				currentPage,
-				pageSize
-			);
+			const [info, nextMembers, nextAssets, nextRules, nextProposals] = await Promise.all([
+				actor.auditGroupInfo(id), actor.getGroupMembers(id), actor.getGroupAssets(id),
+				actor.getGroupRules(id), actor.listGroupProposalsAudit(id, BigInt(currentPage), BigInt(pageSize))
+			]);
+			if (version !== requestVersion || actor !== governanceActor || id !== selectedGroupId) return;
+			groupInfo = info; members = nextMembers; assets = nextAssets; rules = nextRules; proposals = nextProposals;
+			proposalForm.assetId = assets.find(a => rules.some(r => validRule(r) && (!r.assetId.length || String(r.assetId[0]) === String(a.assetId))))?.assetId ?? '';
 		} catch (e) {
-			error = e.message;
-			console.error('Error loading group data:', e);
+			if (version === requestVersion) error = e.message;
 		} finally {
-			loading = false;
+			if (version === requestVersion) loading = false;
 		}
+	}
+
+	function editMember(member) {
+		memberPrincipal = member?.principal.toText() ?? '';
+		memberRoles = member ? member.roles.map(r => Object.keys(r)[0]) : [];
+		memberError = '';
+		showMembers = true;
+	}
+	async function saveMember() {
+		if (!canManage || loading || !memberRoles.length) return;
+		const actor = governanceActor, id = selectedGroupId;
+		memberError = '';
+		try {
+			const target = Principal.fromText(memberPrincipal.trim());
+			if (target.toText() === principal && !memberRoles.includes('admin')) {
+				memberError = 'Keep your admin role to avoid locking yourself out.';
+				return;
+			}
+			loading = true;
+			const result = await actor.addMember(id, target, memberRoles.map(role => ({ [role]: null })));
+			if ('err' in result) throw new Error(result.err);
+			if (id !== selectedGroupId || actor !== governanceActor) return;
+			showMembers = false;
+			await loadGroupData();
+			notify('Member roles saved', 'success');
+		} catch (e) {
+			memberError = e.message;
+		} finally {
+			if (id === selectedGroupId && actor === governanceActor) loading = false;
+		}
+	}
+
+	function validRule(rule) {
+		return BigInt(rule.threshold) > 0n && BigInt(rule.quorum) > 0n;
 	}
 
 	function resetAssetForm() {
@@ -187,7 +234,7 @@
 
 	function resetRuleForm() {
 		ruleForm = {
-			assetId: assets[0]?.assetId ? String(assets[0].assetId) : '',
+			assetId: assets[0]?.assetId ?? '',
 			threshold: 1,
 			quorum: 1,
 			timelock: '',
@@ -213,7 +260,7 @@
 	}
 
 	async function handleCreateAsset() {
-		if (!governanceActor || !selectedGroupId || !assetForm.description.trim()) return;
+		if (!canManage || loading || !governanceActor || !selectedGroupId || !assetForm.description.trim()) return;
 
 		loading = true;
 		try {
@@ -229,67 +276,67 @@
 			);
 
 			if ('ok' in result) {
-				alert(`Asset created with ID: ${result.ok}`);
+				notify(`Asset created with ID: ${result.ok}`);
 				showCreateAsset = false;
 				resetAssetForm();
 				await loadGroupData();
 			} else {
-				alert(`Error: ${result.err}`);
+				notify(`Error: ${result.err}`);
 			}
 		} catch (e) {
-			alert(`Error creating asset: ${e.message}`);
+			notify(`Error creating asset: ${e.message}`);
 		} finally {
 			loading = false;
 		}
 	}
 
 	async function handleCreateRule() {
-		if (!governanceActor || !selectedGroupId) return;
+		if (!canManage || loading || !governanceActor || !selectedGroupId) return;
 
 		loading = true;
 		try {
 			const result = await governanceAPI.setRule(
 				governanceActor,
 				selectedGroupId,
-				ruleForm.assetId ? Number(ruleForm.assetId) : null,
-				Number(ruleForm.threshold),
-				Number(ruleForm.quorum),
+				ruleForm.assetId !== '' ? BigInt(ruleForm.assetId) : null,
+				BigInt(ruleForm.threshold),
+				BigInt(ruleForm.quorum),
 				ruleForm.timelock ? BigInt(ruleForm.timelock) : null
 			);
 
 			if ('ok' in result) {
-				alert(`Rule created with ID: ${result.ok}`);
+				notify(`Rule created with ID: ${result.ok}`);
 				showCreateRule = false;
 				resetRuleForm();
 				await loadGroupData();
 			} else {
-				alert(`Error: ${result.err}`);
+				notify(`Error: ${result.err}`);
 			}
 		} catch (e) {
-			alert(`Error creating rule: ${e.message}`);
+			notify(`Error creating rule: ${e.message}`);
 		} finally {
 			loading = false;
 		}
 	}
 
 	async function handleCreateProposal() {
-		if (!governanceActor || !selectedGroupId) return;
+		if (!canPropose || loading || !governanceActor || !selectedGroupId || !applicableRules.some(r => String(r.ruleId) === String(selectedRuleId))) return;
 
 		loading = true;
 		try {
 			const result = await governanceAPI.createProposal(
 				governanceActor,
 				selectedGroupId,
-				Number(proposalForm.assetId),
-				Number(proposalForm.amount),
+				BigInt(proposalForm.assetId),
+				BigInt(proposalForm.amount),
 				proposalForm.purpose,
 				proposalForm.payee,
 				proposalForm.evidenceHash || null,
-				Number(proposalForm.ruleId)
+				BigInt(selectedRuleId)
 			);
 
 			if ('ok' in result) {
-				alert(`Proposal created with ID: ${result.ok}`);
+				notify(`Proposal created with ID: ${result.ok}`);
 				showCreateProposal = false;
 				await loadGroupData();
 				// Reset form
@@ -302,10 +349,10 @@
 					ruleId: rules[0]?.ruleId || 1,
 				};
 			} else {
-				alert(`Error: ${result.err}`);
+				notify(`Error: ${result.err}`);
 			}
 		} catch (e) {
-			alert(`Error creating proposal: ${e.message}`);
+			notify(`Error creating proposal: ${e.message}`);
 		} finally {
 			loading = false;
 		}
@@ -317,7 +364,7 @@
 	}
 
 	async function handleVote(approve) {
-		if (!governanceActor || !selectedProposal) return;
+		if (!canVote || loading || !governanceActor || !selectedProposal) return;
 
 		loading = true;
 		try {
@@ -328,14 +375,14 @@
 			);
 
 			if ('ok' in result) {
-				alert(`Vote ${approve ? 'approved' : 'rejected'} successfully!`);
+				notify(`Vote ${approve ? 'approved' : 'rejected'} successfully!`);
 				showVoteModal = false;
 				await loadGroupData();
 			} else {
-				alert(`Error: ${result.err}`);
+				notify(`Error: ${result.err}`);
 			}
 		} catch (e) {
-			alert(`Error voting: ${e.message}`);
+			notify(`Error voting: ${e.message}`);
 		} finally {
 			loading = false;
 		}
@@ -431,7 +478,7 @@
 									💰 Native Funds Management
 								</span>
 							{/if}
-							{#if selectedGroup.hasGovernance}
+							{#if selectedGroup.active}
 								<span class="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded font-semibold">
 									⚖️ Governance & External Assets
 								</span>
@@ -459,7 +506,7 @@
 						</div>
 					</div>
 
-					{#if selectedGroup.hasGovernance}
+					{#if selectedGroup.active}
 						<div class="mt-6 grid gap-6 lg:grid-cols-2">
 							<section class="rounded-xl border border-slate-200 bg-slate-50 p-5">
 								<div class="flex items-center justify-between gap-4">
@@ -469,6 +516,7 @@
 									</div>
 									<button
 										class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+										disabled={!canManage || loading}
 										on:click={() => {
 											showCreateAsset = !showCreateAsset;
 											if (showCreateAsset) showCreateRule = false;
@@ -478,8 +526,10 @@
 									</button>
 								</div>
 
-								{#if showCreateAsset}
-									<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateAsset}>
+								{#if showCreateAsset && canManage}
+									<FormDialog label="Create Asset" busy={loading} dismiss={() => showCreateAsset = false}>
+<h3 class="text-xl font-semibold">Create Asset</h3>
+<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateAsset}>
 										<div class="grid gap-4 md:grid-cols-2">
 											<div>
 												<label class="mb-2 block text-sm font-medium text-slate-700" for="assetCategory">Category</label>
@@ -519,7 +569,8 @@
 										<button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700" disabled={loading}>
 											{loading ? 'Creating...' : 'Save Asset'}
 										</button>
-									</form>
+									<button type="button" disabled={loading} on:click={() => showCreateAsset = false}>Cancel</button></form>
+</FormDialog>
 								{/if}
 
 								<div class="mt-4 space-y-3">
@@ -549,6 +600,7 @@
 									</div>
 									<button
 										class="rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700"
+										disabled={!canManage || loading}
 										on:click={() => {
 											showCreateRule = !showCreateRule;
 											if (showCreateRule) showCreateAsset = false;
@@ -558,8 +610,10 @@
 									</button>
 								</div>
 
-								{#if showCreateRule}
-									<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateRule}>
+								{#if showCreateRule && canManage}
+									<FormDialog label="Create Rule" busy={loading} dismiss={() => showCreateRule = false}>
+<h3 class="text-xl font-semibold">Create Rule</h3>
+<form class="mt-4 grid gap-4 rounded-lg border border-slate-200 bg-white p-4" on:submit|preventDefault={handleCreateRule}>
 										<div>
 											<label class="mb-2 block text-sm font-medium text-slate-700" for="ruleAssetId">Asset (optional)</label>
 											<select id="ruleAssetId" bind:value={ruleForm.assetId} class="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900">
@@ -581,12 +635,13 @@
 										</div>
 										<div>
 											<label class="mb-2 block text-sm font-medium text-slate-700" for="ruleTimelock">Timelock (nanoseconds, optional)</label>
-											<input id="ruleTimelock" type="number" min="0" bind:value={ruleForm.timelock} class="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900" placeholder="Leave blank for no timelock" />
+											<input id="ruleTimelock" type="text" inputmode="numeric" pattern="[0-9]*" bind:value={ruleForm.timelock} class="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900" placeholder="Leave blank for no timelock" />
 										</div>
 										<button type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700" disabled={loading}>
 											{loading ? 'Creating...' : 'Save Rule'}
 										</button>
-									</form>
+									<button type="button" disabled={loading} on:click={() => showCreateRule = false}>Cancel</button></form>
+</FormDialog>
 								{/if}
 
 								<div class="mt-4 space-y-3">
@@ -619,30 +674,63 @@
 				{/if}
 			</section>
 
-		<!-- Create Proposal Section -->
+		<section class="bg-white rounded-lg shadow p-6 mb-6">
+	<h2 class="text-xl font-semibold">Governance Members</h2>
+	{#if canManage}
+		<button class="my-3 rounded bg-blue-600 text-white px-4 py-2" disabled={loading} on:click={() => editMember(null)}>Add Member</button>
+	{/if}
+	{#each members as member}
+		<div class="border-b py-3 flex flex-wrap justify-between gap-2">
+			<div class="min-w-0 break-all">{member.principal.toText()}<div class="text-sm text-slate-600">{member.roles.map(r => Object.keys(r)[0]).join(', ')}</div></div>
+			{#if canManage}<button class="text-blue-700 underline" disabled={loading} on:click={() => editMember(member)}>Edit Roles</button>{/if}
+		</div>
+	{/each}
+	{#if !canPropose}<p class="mt-3 text-sm text-slate-600">The proposer role is required to create proposals.</p>{/if}
+</section>
+{#if showMembers && canManage}
+	<FormDialog label="Manage Member Roles" busy={loading} dismiss={() => showMembers = false}>
+		<form class="grid gap-4" on:submit|preventDefault={saveMember}>
+			<h3 class="text-xl font-semibold">Manage Member Roles</h3>
+			<label>Principal<input class="block w-full border rounded p-2" bind:value={memberPrincipal} required /></label>
+			{#each roleNames as role}
+				<label class="flex gap-2 items-center"><input type="checkbox" bind:group={memberRoles} value={role} />{role}</label>
+			{/each}
+			{#if memberError}<p class="text-red-700" role="alert">{memberError}</p>{/if}
+			<button type="submit" class="bg-blue-600 text-white rounded p-2" disabled={loading || !memberRoles.length}>Save Roles</button>
+			<button type="button" disabled={loading} on:click={() => showMembers = false}>Cancel</button>
+		</form>
+	</FormDialog>
+{/if}
+<!-- Create Proposal Section -->
 		<section class="bg-white shadow-lg rounded-lg p-6 mb-8">
 			<div class="flex justify-between items-center mb-4">
 				<h2 class="text-2xl font-semibold text-blue-800">Proposals</h2>
 				<button
 					class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
 					on:click={() => (showCreateProposal = !showCreateProposal)}
-					disabled={assets.length === 0 || rules.length === 0}
+					disabled={!canPropose || loading || !!error || readyAssets.length === 0}
 				>
 					{showCreateProposal ? 'Cancel' : 'Create Proposal'}
 				</button>
 			</div>
 
-			{#if assets.length === 0 || rules.length === 0}
+			{#if !loading && !error && readyAssets.length === 0}
 				<div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-3 mb-4 text-sm">
 					<p class="font-bold">Setup Required</p>
 					<p>
-						This group needs at least one asset and one rule before proposals can be created.
+						This group needs at least one asset with an applicable governance rule before proposals can be created.
 					</p>
+					{#if canManage}
+						<div class="mt-3 flex gap-3">
+							{#if !assets.length}<button class="underline font-semibold" on:click={() => openRequestedSection('asset')}>Configure Asset</button>{/if}
+							{#if !readyAssets.length}<button class="underline font-semibold" on:click={() => openRequestedSection('rule')}>Configure Rule</button>{/if}
+						</div>
+					{:else}<p class="mt-2">A governance administrator must complete setup.</p>{/if}
 				</div>
 			{/if}
 
-			{#if showCreateProposal}
-				<div class="bg-gray-100 p-6 rounded-lg mb-6">
+			{#if showCreateProposal && canPropose && readyAssets.length}
+				<FormDialog label="New Proposal" busy={loading} dismiss={() => showCreateProposal = false}>
 					<h3 class="text-xl font-semibold mb-4">New Proposal</h3>
 					<form on:submit|preventDefault={handleCreateProposal}>
 						<div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
@@ -656,7 +744,7 @@
 									class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
 									required
 								>
-									{#each assets as asset}
+									{#each readyAssets as asset}
 										<option value={asset.assetId}>
 											#{asset.assetId} - {asset.description}
 										</option>
@@ -669,7 +757,7 @@
 								</label>
 								<input
 									id="amount"
-									type="number"
+									type="text" inputmode="numeric" pattern="[0-9]+"
 									bind:value={proposalForm.amount}
 									class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
 									required
@@ -693,11 +781,12 @@
 								</label>
 								<select
 									id="ruleId"
-									bind:value={proposalForm.ruleId}
+									value={selectedRuleId}
+									on:change={(event) => proposalForm.ruleId = event.currentTarget.value}
 									class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline"
 									required
 								>
-									{#each rules as rule}
+									{#each applicableRules as rule}
 										<option value={rule.ruleId}>
 											#{rule.ruleId} - Threshold: {rule.threshold}, Quorum: {rule.quorum}
 										</option>
@@ -735,8 +824,9 @@
 						>
 							{loading ? 'Creating...' : 'Submit Proposal'}
 						</button>
+					<button type="button" disabled={loading} on:click={() => showCreateProposal = false}>Cancel</button>
 					</form>
-				</div>
+				</FormDialog>
 			{/if}
 
 			<!-- Proposals List -->
@@ -781,7 +871,7 @@
 								<p>Votes: {proposalAudit.votes.length} | Rule: #{proposalAudit.rule.ruleId}</p>
 								<p>Threshold: {proposalAudit.rule.threshold} | Quorum: {proposalAudit.rule.quorum}</p>
 							</div>
-							{#if 'pending' in proposalAudit.proposal.status}
+							{#if canVote && 'pending' in proposalAudit.proposal.status}
 								<button
 									class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-1 px-4 rounded text-sm"
 									on:click={() => openVoteModal(proposalAudit)}
@@ -813,8 +903,8 @@
 </main>
 
 <!-- Vote Modal -->
-{#if showVoteModal && selectedProposal}
-	<div class="fixed inset-0 bg-gray-600 bg-opacity-50 overflow-y-auto h-full w-full z-50">
+{#if showVoteModal && selectedProposal && canVote}
+	<FormDialog label="Vote on Proposal" busy={loading} dismiss={() => showVoteModal = false}>
 		<div class="relative top-20 mx-auto p-5 border w-96 shadow-lg rounded-md bg-white">
 			<div class="mt-3 text-center">
 				<h3 class="text-lg leading-6 font-medium text-gray-900">Vote on Proposal</h3>
@@ -850,5 +940,5 @@
 				</div>
 			</div>
 		</div>
-	</div>
+	</FormDialog>
 {/if}
